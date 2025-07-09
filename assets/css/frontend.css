@@ -1,0 +1,283 @@
+/* Frontend styles for Dotted Map WordPress plugin */
+
+.dotted-map-container {
+    display: block;
+    margin: 20px 0;
+    text-align: center;
+}
+
+.dotted-map-container svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+}
+
+/* Responsive behavior */
+.dotted-map-container.responsive {
+    position: relative;
+    width: 100%;
+    padding-bottom: 50%; /* Default aspect ratio */
+    height: 0;
+    overflow: hidden;
+}
+
+.dotted-map-container.responsive svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* Loading state */
+.dotted-map-loading {
+    position: relative;
+    min-height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.dotted-map-loading::after {
+    content: '';
+    width: 40px;
+    height: 40px;
+    border: 4px solid #ddd;
+    border-top: 4px solid #0073aa;
+    border-radius: 50%;
+    animation: dotted-map-spin 1s linear infinite;
+}
+
+@keyframes dotted-map-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Error state */
+.dotted-map-error {
+    background: #f8d7da;
+    border: 1px solid #dc3545;
+    color: #721c24;
+    padding: 15px;
+    border-radius: 4px;
+    text-align: center;
+    margin: 20px 0;
+}
+
+.dotted-map-error::before {
+    content: "⚠ ";
+    font-size: 16px;
+}
+
+/* Pin styles (for interactive pins) */
+.dotted-map-pin {
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+
+.dotted-map-pin:hover {
+    transform: scale(1.1);
+    filter: brightness(1.2);
+}
+
+/* Tooltip for pins */
+.dotted-map-tooltip {
+    position: absolute;
+    background: rgba(0, 0, 0, 0.8);
+    color: white;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    z-index: 1000;
+    max-width: 200px;
+    text-align: left;
+}
+
+.dotted-map-tooltip.show {
+    opacity: 1;
+}
+
+.dotted-map-tooltip::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+    border-top-color: rgba(0, 0, 0, 0.8);
+}
+
+/* Theme compatibility */
+.dotted-map-container,
+.dotted-map-container * {
+    box-sizing: border-box;
+}
+
+/* Accessibility */
+.dotted-map-container svg {
+    outline: none;
+}
+
+.dotted-map-container svg:focus {
+    outline: 2px solid #0073aa;
+    outline-offset: 2px;
+}
+
+/* Print styles */
+@media print {
+    .dotted-map-container {
+        page-break-inside: avoid;
+    }
+    
+    .dotted-map-tooltip {
+        display: none;
+    }
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+    .dotted-map-loading {
+        background: #2d2d2d;
+        border-color: #444;
+    }
+    
+    .dotted-map-tooltip {
+        background: rgba(255, 255, 255, 0.9);
+        color: #333;
+    }
+    
+    .dotted-map-tooltip::after {
+        border-top-color: rgba(255, 255, 255, 0.9);
+    }
+}
+
+/* Size variations */
+.dotted-map-container.size-small {
+    max-width: 400px;
+}
+
+.dotted-map-container.size-medium {
+    max-width: 600px;
+}
+
+.dotted-map-container.size-large {
+    max-width: 800px;
+}
+
+.dotted-map-container.size-full {
+    max-width: 100%;
+}
+
+/* Alignment options */
+.dotted-map-container.align-left {
+    text-align: left;
+    margin-right: auto;
+}
+
+.dotted-map-container.align-right {
+    text-align: right;
+    margin-left: auto;
+}
+
+.dotted-map-container.align-center {
+    text-align: center;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+/* Animation effects */
+.dotted-map-container.fade-in {
+    opacity: 0;
+    animation: dotted-map-fade-in 0.5s ease-in-out forwards;
+}
+
+@keyframes dotted-map-fade-in {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.dotted-map-container.zoom-in {
+    transform: scale(0.8);
+    opacity: 0;
+    animation: dotted-map-zoom-in 0.5s ease-out forwards;
+}
+
+@keyframes dotted-map-zoom-in {
+    from { transform: scale(0.8); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+/* Mobile responsiveness */
+@media (max-width: 768px) {
+    .dotted-map-container {
+        margin: 15px 0;
+    }
+    
+    .dotted-map-tooltip {
+        font-size: 11px;
+        padding: 6px 10px;
+        max-width: 150px;
+    }
+}
+
+@media (max-width: 480px) {
+    .dotted-map-container {
+        margin: 10px 0;
+    }
+    
+    .dotted-map-container svg {
+        min-height: 200px;
+    }
+}
+
+/* High DPI displays */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+    .dotted-map-container svg {
+        image-rendering: -webkit-optimize-contrast;
+        image-rendering: crisp-edges;
+    }
+}
+
+/* Custom scrollbars for containers with overflow */
+.dotted-map-container::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+.dotted-map-container::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+}
+
+.dotted-map-container::-webkit-scrollbar-thumb {
+    background: #ccc;
+    border-radius: 4px;
+}
+
+.dotted-map-container::-webkit-scrollbar-thumb:hover {
+    background: #999;
+}
+
+/* Focus states for accessibility */
+.dotted-map-pin:focus {
+    outline: 2px solid #0073aa;
+    outline-offset: 2px;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+    .dotted-map-container,
+    .dotted-map-container *,
+    .dotted-map-pin,
+    .dotted-map-tooltip {
+        animation: none !important;
+        transition: none !important;
+    }
+}

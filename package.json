@@ -1,0 +1,49 @@
+{
+  "name": "dotted-map-wordpress",
+  "version": "1.0.0",
+  "description": "WordPress plugin for creating beautiful SVG maps filled with dots using dotted-map-next library",
+  "main": "dotted-map-wordpress.php",
+  "scripts": {
+    "install-deps": "npm install @setkernel/dotted-map-next",
+    "build": "echo 'No build process required for PHP plugin'",
+    "test": "echo 'No tests configured yet'",
+    "dev": "echo 'Development mode - no compilation needed'"
+  },
+  "keywords": [
+    "wordpress",
+    "plugin",
+    "maps",
+    "svg",
+    "dotted",
+    "visualization",
+    "geography"
+  ],
+  "author": "Setkernel",
+  "contributors": [
+    {
+      "name": "Raghav Gupta",
+      "email": "raghav@example.com"
+    }
+  ],
+  "dependencies": {
+    "@setkernel/dotted-map-next": "^1.1.1"
+  },
+  "devDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/setkernel/dotted-map-wordpress.git"
+  },
+  "bugs": {
+    "url": "https://github.com/setkernel/dotted-map-wordpress/issues"
+  },
+  "homepage": "https://github.com/setkernel/dotted-map-wordpress#readme",
+  "engines": {
+    "node": ">=14.0.0",
+    "npm": ">=6.0.0"
+  },
+  "wordpress": {
+    "requires": "5.0",
+    "tested": "6.4",
+    "requires_php": "7.4"
+  }
+}

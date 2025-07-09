@@ -1,0 +1,339 @@
+/* Admin styles for Dotted Map WordPress plugin */
+
+.dotted-maps-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+    margin-top: 20px;
+}
+
+.dotted-map-card {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 20px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    transition: box-shadow 0.3s ease;
+}
+
+.dotted-map-card:hover {
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+.dotted-map-card h3 {
+    margin-top: 0;
+    margin-bottom: 10px;
+    color: #333;
+    font-size: 18px;
+}
+
+.dotted-map-card p {
+    color: #666;
+    font-size: 14px;
+    margin-bottom: 15px;
+}
+
+.dotted-map-preview {
+    background: #f9f9f9;
+    border: 1px solid #eee;
+    border-radius: 4px;
+    padding: 15px;
+    margin-bottom: 15px;
+    text-align: center;
+    min-height: 150px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dotted-map-preview svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.dotted-map-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.dotted-map-actions .button {
+    flex: 1;
+    text-align: center;
+    min-width: 80px;
+}
+
+.dotted-map-settings {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.dotted-map-settings td {
+    padding: 10px;
+    vertical-align: top;
+}
+
+.dotted-map-settings label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 5px;
+    color: #333;
+}
+
+.dotted-map-settings input[type="number"],
+.dotted-map-settings input[type="text"],
+.dotted-map-settings select {
+    width: 100%;
+    max-width: 200px;
+    padding: 8px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.dotted-map-settings input[type="text"].color-picker {
+    max-width: 120px;
+}
+
+.dotted-map-preview-container {
+    margin-top: 30px;
+    padding: 20px;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.dotted-map-preview-container h3 {
+    margin-top: 0;
+    margin-bottom: 15px;
+    color: #333;
+}
+
+#map-preview {
+    min-height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #666;
+}
+
+#map-preview svg {
+    max-width: 100%;
+    height: auto;
+    display: block;
+}
+
+#preview-map {
+    margin-top: 15px;
+}
+
+/* Loading states */
+.dotted-map-loading {
+    position: relative;
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.dotted-map-loading::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    border: 2px solid #ddd;
+    border-top: 2px solid #0073aa;
+    border-radius: 50%;
+    animation: dotted-map-spin 1s linear infinite;
+}
+
+@keyframes dotted-map-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Notices */
+.dotted-map-notice {
+    padding: 12px;
+    margin: 15px 0;
+    border-radius: 4px;
+    border-left: 4px solid;
+}
+
+.dotted-map-notice.success {
+    background: #d4edda;
+    border-color: #28a745;
+    color: #155724;
+}
+
+.dotted-map-notice.error {
+    background: #f8d7da;
+    border-color: #dc3545;
+    color: #721c24;
+}
+
+.dotted-map-notice.info {
+    background: #d1ecf1;
+    border-color: #17a2b8;
+    color: #0c5460;
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+    .dotted-maps-grid {
+        grid-template-columns: 1fr;
+    }
+    
+    .dotted-map-actions {
+        flex-direction: column;
+    }
+    
+    .dotted-map-settings {
+        display: block;
+    }
+    
+    .dotted-map-settings td {
+        display: block;
+        padding: 5px 0;
+    }
+    
+    .dotted-map-settings input[type="number"],
+    .dotted-map-settings input[type="text"],
+    .dotted-map-settings select {
+        max-width: 100%;
+    }
+}
+
+/* WordPress admin color scheme compatibility */
+.wp-admin .dotted-map-card .button-primary {
+    background: #0073aa;
+    border-color: #0073aa;
+}
+
+.wp-admin .dotted-map-card .button-primary:hover {
+    background: #005a87;
+    border-color: #005a87;
+}
+
+/* Form validation */
+.dotted-map-form-error {
+    border-color: #dc3545 !important;
+    box-shadow: 0 0 0 1px #dc3545;
+}
+
+.dotted-map-error-message {
+    color: #dc3545;
+    font-size: 12px;
+    margin-top: 5px;
+    display: block;
+}
+
+/* Tooltip styles */
+.dotted-map-tooltip {
+    position: relative;
+    display: inline-block;
+    cursor: help;
+}
+
+.dotted-map-tooltip::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: 125%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #333;
+    color: #fff;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s, visibility 0.3s;
+    z-index: 1000;
+}
+
+.dotted-map-tooltip:hover::after {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Color picker overrides */
+.wp-color-picker-wrap {
+    max-width: 200px;
+}
+
+.wp-color-picker {
+    max-width: 120px;
+}
+
+/* Copy shortcode button */
+.copy-shortcode.copied {
+    background: #28a745;
+    border-color: #28a745;
+    color: #fff;
+}
+
+.copy-shortcode.copied::after {
+    content: " ✓";
+}
+
+/* Settings page styles */
+.dotted-map-settings-section {
+    margin-bottom: 40px;
+}
+
+.dotted-map-settings-section h2 {
+    border-bottom: 1px solid #ddd;
+    padding-bottom: 10px;
+    margin-bottom: 20px;
+}
+
+.dotted-map-help-text {
+    font-style: italic;
+    color: #666;
+    font-size: 13px;
+    margin-top: 5px;
+}
+
+/* Debug info */
+.dotted-map-debug {
+    background: #f1f1f1;
+    border: 1px solid #ccc;
+    padding: 15px;
+    margin-top: 20px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+/* Statistics */
+.dotted-map-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 20px;
+    margin-bottom: 30px;
+}
+
+.dotted-map-stat {
+    background: #fff;
+    padding: 20px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.dotted-map-stat-number {
+    font-size: 32px;
+    font-weight: bold;
+    color: #0073aa;
+    display: block;
+    margin-bottom: 5px;
+}
+
+.dotted-map-stat-label {
+    color: #666;
+    font-size: 14px;
+}
