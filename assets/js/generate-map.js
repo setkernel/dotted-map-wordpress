@@ -11,7 +11,9 @@ const path = require('path');
 // Check if dotted-map-next is available
 let DottedMap;
 try {
-    DottedMap = require('@setkernel/dotted-map-next');
+    const lib = require('@setkernel/dotted-map-next');
+    // The library is an ES module compiled to CommonJS: the class is the default export
+    DottedMap = lib.default || lib;
 } catch (error) {
     console.error('Error: @setkernel/dotted-map-next is not installed. Run: npm install @setkernel/dotted-map-next');
     process.exit(1);
@@ -48,10 +50,16 @@ try {
     const mapSettings = {
         width: parseInt(config.width),
         height: parseInt(config.height),
-        grid: config.grid || 'vertical',
-        countries: config.countries || null,
-        region: config.region || null
+        grid: config.grid || 'vertical'
     };
+    
+    // The library rejects null for these, so only pass them when set
+    if (Array.isArray(config.countries) && config.countries.length > 0) {
+        mapSettings.countries = config.countries;
+    }
+    if (config.region) {
+        mapSettings.region = config.region;
+    }
     
     // Validate map settings
     if (mapSettings.width < 100 || mapSettings.width > 2000) {
