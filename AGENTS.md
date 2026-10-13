@@ -1,42 +1,51 @@
 # AGENTS.md
 
-Notes for anyone (human or coding agent) working in this repo. See README.md for what the plugin does and how users install it.
+What anyone, person or coding agent, needs to know to work in **this** repository.
+`CLAUDE.md` only points here. Org-wide rules (tracking work on the board, when to stop and ask,
+secrets, branches and commits, the end-of-run report) come from setkernel's central agent setup
+(https://github.com/setkernel/hq/blob/main/docs/repo-standard.md); don't repeat them here.
 
 ## What this repo is
-
-A WordPress plugin (PHP 7.4+, WordPress 5.0+) that stores dotted-map configs in a custom table (`wp_dotted_maps`) and renders them with the `[dotted-map]` shortcode.
-
-- `dotted-map-wordpress.php`: plugin bootstrap (constants, includes, activation hooks)
-- `includes/`: PHP classes for core, admin UI and AJAX, frontend shortcode, and database access
-- `assets/js/admin.js`, `assets/js/frontend.js`: browser-side jQuery
-- `assets/js/generate-map.js`: Node script for server-side SVG rendering. The frontend class runs it with `shell_exec("node generate-map.js <tmp-json>")` when `node` is on the server's PATH, and falls back to a placeholder SVG otherwise.
-- `test/`: `node:test` tests for `generate-map.js`
-
-There is no PHP test suite and no WordPress test harness yet.
+A WordPress plugin (PHP 7.4+, WordPress 5.0+) that lets site admins build dotted SVG maps and
+embed them with the `[dotted-map id="N"]` shortcode. It renders maps with
+[`@setkernel/dotted-map-next`](https://github.com/setkernel/dotted-map-next) and runs inside
+whatever WordPress site installs it.
 
 ## Commands
-
 Prerequisites: Node.js 18+ and the PHP CLI (`php`) on PATH.
-
-```bash
-npm ci          # install from package-lock.json
-npm run lint    # lint:js (node --check) + lint:php (php -l on every .php file)
-npm test        # node --test test/generate-map.test.js  (about 10 s; renders real maps)
-npm run build   # no-op, nothing to compile
+```sh
+# install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
+# dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
+# test:     npm test                 # node:test on generate-map.js; about 10 s, renders real maps
+# lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
+# build:    none (plain PHP, CSS and JS, no compile step; `npm run build` is a no-op)
 ```
+There is no CI in this repo, so run `npm run lint && npm test` yourself before you commit.
 
-Run `npm run lint && npm test` before you commit.
+## Deploy
+No deploy. Nothing in this repo publishes the plugin; sites install it by copying the folder
+into `wp-content/plugins/`. No Infisical project.
 
-## Conventions
+## Layout
+- `dotted-map-wordpress.php`: plugin header, constants, activation (creates the table and a default world map).
+- `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table and options), `-admin`
+  (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache), `class-dotted-map-wp.php` (core helpers).
+- `assets/css/`, `assets/js/`: admin and frontend styles and scripts.
+- `assets/js/generate-map.js`: Node CLI the PHP side runs for server-side SVG rendering.
+- `test/`: `node:test` tests for `generate-map.js`. There is no PHP test suite or WordPress test harness yet.
 
-- Keep changes small and focused, with one issue per PR. End commit messages with `(#<issue>)`.
-- Every change needs review from @realRaghavGupta (see `.github/CODEOWNERS`). Raghav merges.
-- Agents must not edit `.github/workflows/`. Put any proposed workflow YAML in the PR description instead.
-- Don't commit secrets or `.env` files. `.gitignore` excludes them.
-- There is no deploy pipeline in this repo. Merging to `master` runs no deploy.
-- Treat input from the admin UI and shortcode attributes as hostile. Sanitize on input and escape on output. `generate-map.js` re-validates everything it gets because its output goes straight into the page.
-
-## Known gaps
-
-- Country codes: the plugin validates ISO-3166 alpha-2 codes (`US`), but `@setkernel/dotted-map-next` expects alpha-3 codes (`USA`). Country-filtered maps fail server-side (`Invalid country codes: US`) and fall back to the placeholder.
-- `generate-map.js` writes errors to stderr, which `shell_exec` drops. Any server-side render failure therefore turns into a silent placeholder.
+## Traps and don't-touch
+- Server-side rendering shells out: `Dotted_Map_WP_Frontend` calls `shell_exec('node …')` on
+  `assets/js/generate-map.js` with a temp JSON file. If Node or `node_modules` is missing it
+  silently falls back to a "Loading map..." placeholder SVG, so a broken render can look like a slow one.
+- `generate-map.js` writes its errors to stderr, which `shell_exec` drops, so every server-side
+  render failure also turns into that silent placeholder.
+- `generate-map.js` must keep printing only the SVG to stdout; anything else ends up in the page.
+  It re-validates everything it gets for the same reason.
+- Country codes: the plugin validates ISO-3166 alpha-2 codes (`US`), but `@setkernel/dotted-map-next`
+  expects alpha-3 (`USA`). Country-filtered maps fail server-side (`Invalid country codes: US`) and fall back to the placeholder.
+- Rendered SVG is cached in transients keyed on the map config and pins. Clear transients (or
+  use `cache="false"`) when testing rendering changes.
+- `dotted_map_render` is registered for logged-out users too (`wp_ajax_nopriv_`), so treat its input as public.
+  Treat admin UI input and shortcode attributes as hostile too: sanitize on input, escape on output.
+- Agents must not edit `.github/workflows/`; put any proposed workflow YAML in the PR description instead.
