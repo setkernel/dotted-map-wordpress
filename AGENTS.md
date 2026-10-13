@@ -12,7 +12,7 @@ embed them with the `[dotted-map id="N"]` shortcode. It renders maps with
 whatever WordPress site installs it.
 
 ## Commands
-Prerequisites: Node.js 18+ and the PHP CLI (`php`) on PATH.
+Prerequisites: Node.js 24+ and the PHP CLI (`php`) on PATH.
 ```sh
 # install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
@@ -47,5 +47,6 @@ into `wp-content/plugins/`. No Infisical project.
 - Rendered SVG is cached in transients keyed on the map config and pins. Clear transients (or
   use `cache="false"`) when testing rendering changes.
 - `dotted_map_render` is registered for logged-out users too (`wp_ajax_nopriv_`), so treat its input as public.
+  A render costs seconds of CPU, so that endpoint always serves from the transient cache, even with caching off.
   Treat admin UI input and shortcode attributes as hostile too: sanitize on input, escape on output.
 - Agents must not edit `.github/workflows/`; put any proposed workflow YAML in the PR description instead.
