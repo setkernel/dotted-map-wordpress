@@ -152,7 +152,7 @@ dotted-map-wordpress/
 
 ### Setting up Development Environment
 
-Prerequisites: Node.js 18+ (with npm) and the PHP 7.4+ CLI.
+Prerequisites: Node.js 24+ (with npm) and the PHP 7.4+ CLI.
 
 1. Clone the repository
 2. Install dependencies from the lockfile:
