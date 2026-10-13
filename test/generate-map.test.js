@@ -70,3 +70,18 @@ test('fails with usage when no input file is given', () => {
     assert.notStrictEqual(result.status, 0);
     assert.match(result.stderr, /Usage/);
 });
+
+test('says why the library failed to load, and prints nothing to stdout', () => {
+    // A copy outside the repo has no node_modules to resolve the library from
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dotted-map-test-'));
+    const copy = path.join(dir, 'generate-map.js');
+    fs.copyFileSync(script, copy);
+    try {
+        const result = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
+        assert.notStrictEqual(result.status, 0);
+        assert.strictEqual(result.stdout, '');
+        assert.match(result.stderr, /could not load @setkernel\/dotted-map-next.*Cannot find module/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

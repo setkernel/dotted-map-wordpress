@@ -15,7 +15,7 @@ try {
     // The library is an ES module compiled to CommonJS: the class is the default export
     DottedMap = lib.default || lib;
 } catch (error) {
-    console.error('Error: @setkernel/dotted-map-next is not installed. Run: npm install @setkernel/dotted-map-next');
+    console.error('Error: could not load @setkernel/dotted-map-next (run npm ci):', error.message);
     process.exit(1);
 }
 
