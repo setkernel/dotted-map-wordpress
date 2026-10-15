@@ -15,7 +15,7 @@ whatever WordPress site installs it.
 ```sh
 # install:  npm install              # optional: pulls @setkernel/dotted-map-next for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
-# test:     none yet (`npm test` only echoes)
+# test:     npm test                   # plain PHP scripts in tests/, no WordPress needed
 # lint:     php -l dotted-map-wordpress.php includes/*.php && node --check assets/js/*.js
 # build:    none (plain PHP, CSS and JS, no compile step)
 ```
