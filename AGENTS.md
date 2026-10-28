@@ -16,7 +16,7 @@ Prerequisites: Node.js 24+ and the PHP CLI (`php`) on PATH.
 ```sh
 # install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
-# test:     npm test                 # node:test on generate-map.js; about 10 s, renders real maps
+# test:     npm test                 # node:test on generate-map.js (test/, about 10 s, renders real maps), then the PHP script in tests/
 # lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
 # build:    none (plain PHP, CSS and JS, no compile step; `npm run build` is a no-op)
 ```
@@ -32,7 +32,7 @@ into `wp-content/plugins/`. No Infisical project.
   (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache), `class-dotted-map-wp.php` (core helpers).
 - `assets/css/`, `assets/js/`: admin and frontend styles and scripts.
 - `assets/js/generate-map.js`: Node CLI the PHP side runs for server-side SVG rendering.
-- `test/`: `node:test` tests for `generate-map.js`. There is no PHP test suite or WordPress test harness yet.
+- `test/`: `node:test` tests for `generate-map.js`. `tests/`: plain PHP scripts, no WordPress needed. There is no WordPress test harness yet.
 
 ## Traps and don't-touch
 - Server-side rendering shells out: `Dotted_Map_WP_Frontend` calls `shell_exec('node …')` on

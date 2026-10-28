@@ -180,7 +180,7 @@ class Dotted_Map_WP_Frontend {
         
         $svg = "<svg width=\"{$width}\" height=\"{$height}\" xmlns=\"http://www.w3.org/2000/svg\">";
         $svg .= "<rect width=\"{$width}\" height=\"{$height}\" fill=\"{$bg_color}\"/>";
-        $svg .= "<text x=\"50%\" y=\"50%\" text-anchor=\"middle\" dy=\".3em\" font-family=\"Arial, sans-serif\" font-size=\"16\" fill=\"#666\">";
+        $svg .= "<text x=\"50%\" y=\"50%\" text-anchor=\"middle\" dy=\".3em\" font-size=\"16\" fill=\"#666\">";
         $svg .= __('Loading map...', 'dotted-map-wordpress');
         $svg .= "</text>";
         $svg .= "</svg>";
