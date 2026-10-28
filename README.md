@@ -141,7 +141,10 @@ dotted-map-wordpress/
 │       ├── admin.js
 │       ├── frontend.js
 │       └── generate-map.js
-├── package.json                # Node.js dependencies
+├── test/                       # Node tests for generate-map.js
+├── package.json                # Node.js dependencies and scripts
+├── package-lock.json           # Locked dependency versions
+├── AGENTS.md                   # Notes for contributors and coding agents
 └── README.md                   # This file
 ```
 
@@ -149,13 +152,25 @@ dotted-map-wordpress/
 
 ### Setting up Development Environment
 
+Prerequisites: Node.js 24+ (with npm) and the PHP 7.4+ CLI.
+
 1. Clone the repository
-2. Install dependencies:
+2. Install dependencies from the lockfile:
    ```bash
-   npm install
+   npm ci
    ```
 3. Set up a local WordPress installation
 4. Symlink the plugin folder to your WordPress plugins directory
+
+### Lint, Test and Build
+
+```bash
+npm run lint    # node --check on the JS, php -l on the PHP
+npm test        # node:test suite for the server-side renderer (assets/js/generate-map.js)
+npm run build   # no-op: the plugin ships as plain PHP/JS/CSS
+```
+
+`npm run lint:js` and `npm run lint:php` run the two halves separately.
 
 ### Database Schema
 
@@ -176,17 +191,10 @@ CREATE TABLE wp_dotted_maps (
 
 ### Hooks and Filters
 
-The plugin provides several hooks for customization:
-
 **Actions:**
 - `dotted_map_wp_loaded` - Fired when plugin is fully loaded
-- `dotted_map_before_render` - Before map rendering
-- `dotted_map_after_render` - After map rendering
 
-**Filters:**
-- `dotted_map_config` - Modify map configuration
-- `dotted_map_svg_output` - Modify SVG output
-- `dotted_map_shortcode_atts` - Modify shortcode attributes
+The plugin does not provide any filters yet.
 
 ## Security
 
@@ -262,17 +270,6 @@ For support, please:
 - Built on the excellent [dotted-map-next](https://github.com/setkernel/dotted-map-next) library
 - Inspired by the original dotted-map project
 - Thanks to the WordPress community for best practices
-
-## Screenshots
-
-### Admin Interface
-![Admin Interface](screenshots/admin-interface.png)
-
-### Map Creation
-![Map Creation](screenshots/map-creation.png)
-
-### Frontend Display
-![Frontend Display](screenshots/frontend-display.png)
 
 ---
 

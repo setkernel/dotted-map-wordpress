@@ -5,8 +5,11 @@
   "main": "dotted-map-wordpress.php",
   "scripts": {
     "install-deps": "npm install @setkernel/dotted-map-next",
+    "lint": "npm run lint:js && npm run lint:php",
+    "lint:js": "find assets test -name '*.js' -print0 | xargs -0 -n1 node --check",
+    "lint:php": "find . -name '*.php' -not -path './node_modules/*' -print0 | xargs -0 -n1 php -l",
     "build": "echo 'No build process required for PHP plugin'",
-    "test": "php tests/test-placeholder-font.php",
+    "test": "node --test test/generate-map.test.js && php tests/test-placeholder-font.php && php tests/test-ajax-render-cache.php",
     "dev": "echo 'Development mode - no compilation needed'"
   },
   "keywords": [
@@ -38,7 +41,7 @@
   },
   "homepage": "https://github.com/setkernel/dotted-map-wordpress#readme",
   "engines": {
-    "node": ">=14.0.0",
+    "node": ">=24.0.0 <25",
     "npm": ">=6.0.0"
   },
   "wordpress": {

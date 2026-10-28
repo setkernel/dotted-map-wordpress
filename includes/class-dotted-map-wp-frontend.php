@@ -99,27 +99,33 @@ class Dotted_Map_WP_Frontend {
             $map['config']['height'] = intval($atts['height']);
         }
         
-        // Generate cache key
-        $cache_key = 'dotted_map_' . $map_id . '_' . md5(serialize($map['config']) . serialize($map['pins']));
+        $use_cache = $atts['cache'] === 'true' && get_option('dotted_map_wp_enable_cache', true);
+        $svg = $this->get_map_svg($map, $use_cache);
         
-        // Check cache if enabled
-        if ($atts['cache'] === 'true' && get_option('dotted_map_wp_enable_cache', true)) {
+        return $this->wrap_svg($svg, $map, $atts);
+    }
+    
+    /**
+     * Get the map SVG, from the transient cache when $use_cache is true
+     */
+    private function get_map_svg($map, $use_cache) {
+        $cache_key = 'dotted_map_' . $map['id'] . '_' . md5(serialize($map['config']) . serialize($map['pins']));
+        
+        if ($use_cache) {
             $cached_svg = get_transient($cache_key);
             if ($cached_svg !== false) {
-                return $this->wrap_svg($cached_svg, $map, $atts);
+                return $cached_svg;
             }
         }
         
-        // Generate SVG
         $svg = $this->generate_map_svg($map['config'], $map['pins']);
         
-        // Cache the result
-        if ($atts['cache'] === 'true' && get_option('dotted_map_wp_enable_cache', true)) {
+        if ($use_cache) {
             $cache_duration = get_option('dotted_map_wp_cache_duration', 3600);
             set_transient($cache_key, $svg, $cache_duration);
         }
         
-        return $this->wrap_svg($svg, $map, $atts);
+        return $svg;
     }
     
     /**
@@ -219,7 +225,9 @@ class Dotted_Map_WP_Frontend {
             wp_send_json_error(__('Map not found', 'dotted-map-wordpress'));
         }
         
-        $svg = $this->generate_map_svg($map['config'], $map['pins']);
+        // This endpoint is public (nopriv) and a render costs seconds of CPU, so
+        // always serve it from the cache, even when caching is turned off in settings
+        $svg = $this->get_map_svg($map, true);
         
         wp_send_json_success(array('svg' => $svg));
     }
