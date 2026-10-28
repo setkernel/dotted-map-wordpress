@@ -12,7 +12,7 @@ embed them with the `[dotted-map id="N"]` shortcode. It renders maps with
 whatever WordPress site installs it.
 
 ## Commands
-Prerequisites: Node.js 24+ and the PHP CLI (`php`) on PATH.
+Prerequisites: Node.js 24 and the PHP CLI (`php`) on PATH.
 ```sh
 # install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
@@ -41,7 +41,7 @@ into `wp-content/plugins/`. No Infisical project.
 - `generate-map.js` writes its errors to stderr, which `shell_exec` drops, so every server-side
   render failure also turns into that silent placeholder.
 - `generate-map.js` must keep printing only the SVG to stdout; anything else ends up in the page.
-  It re-validates everything it gets for the same reason.
+  It re-validates the map config and country codes it gets for the same reason; pin `svgOptions` and `data` are passed through unchecked.
 - Country codes: the plugin validates ISO-3166 alpha-2 codes (`US`), but `@setkernel/dotted-map-next`
   expects alpha-3 (`USA`). Country-filtered maps fail server-side (`Invalid country codes: US`) and fall back to the placeholder.
 - Rendered SVG is cached in transients keyed on the map config and pins. Clear transients (or
