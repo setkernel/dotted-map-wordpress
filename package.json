@@ -6,7 +6,7 @@
   "scripts": {
     "install-deps": "npm install @setkernel/dotted-map-next",
     "build": "echo 'No build process required for PHP plugin'",
-    "test": "echo 'No tests configured yet'",
+    "test": "php tests/test-placeholder-font.php",
     "dev": "echo 'Development mode - no compilation needed'"
   },
   "keywords": [
