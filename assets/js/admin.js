@@ -137,7 +137,7 @@ jQuery(document).ready(function($) {
                 if (response.success) {
                     $previewContainer.html(response.data.svg);
                 } else {
-                    $previewContainer.html('<p class="error">' + (response.data || dottedMapAdmin.strings.error) + '</p>');
+                    $previewContainer.empty().append($('<p class="error">').text(response.data || dottedMapAdmin.strings.error));
                 }
             },
             error: function() {
@@ -235,7 +235,7 @@ jQuery(document).ready(function($) {
     
     // Show notice
     function showNotice(message, type) {
-        var $notice = $('<div class="dotted-map-notice ' + type + '">' + message + '</div>');
+        var $notice = $('<div class="dotted-map-notice">').addClass(type).text(message);
         $('.wrap > h1').after($notice);
         
         // Auto-remove after 5 seconds

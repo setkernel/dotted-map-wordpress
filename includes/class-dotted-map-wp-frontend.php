@@ -174,9 +174,12 @@ class Dotted_Map_WP_Frontend {
      * Generate SVG placeholder for client-side rendering
      */
     private function generate_svg_placeholder($config, $pins) {
-        $width = $config['width'];
-        $height = $config['height'];
-        $bg_color = $config['backgroundColor'];
+        // Maps saved before input was validated can hold anything, and this SVG goes onto public pages
+        $width = intval($config['width'] ?? 0);
+        $height = intval($config['height'] ?? 0);
+        $bg_color = isset($config['backgroundColor']) && preg_match('/^#[0-9a-fA-F]{6}$/', $config['backgroundColor'])
+            ? $config['backgroundColor']
+            : '#ffffff';
         
         $svg = "<svg width=\"{$width}\" height=\"{$height}\" xmlns=\"http://www.w3.org/2000/svg\">";
         $svg .= "<rect width=\"{$width}\" height=\"{$height}\" fill=\"{$bg_color}\"/>";
