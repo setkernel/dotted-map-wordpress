@@ -141,7 +141,7 @@ jQuery(document).ready(function($) {
                 }
             },
             error: function() {
-                $previewContainer.html('<p class="error">' + dottedMapAdmin.strings.error + '</p>');
+                $previewContainer.empty().append($('<p class="error">').text(dottedMapAdmin.strings.error));
             },
             complete: function() {
                 $previewButton.prop('disabled', false).text('Preview Map');

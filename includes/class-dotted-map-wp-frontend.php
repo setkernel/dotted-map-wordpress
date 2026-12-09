@@ -177,7 +177,7 @@ class Dotted_Map_WP_Frontend {
         // Maps saved before input was validated can hold anything, and this SVG goes onto public pages
         $width = intval($config['width'] ?? 0);
         $height = intval($config['height'] ?? 0);
-        $bg_color = isset($config['backgroundColor']) && preg_match('/^#[0-9a-fA-F]{6}$/', $config['backgroundColor'])
+        $bg_color = isset($config['backgroundColor']) && preg_match('/^#[0-9a-fA-F]{6}\z/', $config['backgroundColor'])
             ? $config['backgroundColor']
             : '#ffffff';
         
