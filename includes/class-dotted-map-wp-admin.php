@@ -388,7 +388,7 @@ class Dotted_Map_WP_Admin {
      */
     private function config_from_request() {
         $countries = array_values(array_filter(
-            array_map('trim', explode(',', sanitize_text_field(wp_unslash($_POST['countries'] ?? '')))),
+            array_map(function ($code) { return strtoupper(trim($code)); }, explode(',', sanitize_text_field(wp_unslash($_POST['countries'] ?? '')))),
             'strlen'
         ));
         

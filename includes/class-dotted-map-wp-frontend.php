@@ -302,11 +302,11 @@ class Dotted_Map_WP_Frontend {
             $errors[] = __('Radius must be between 0.1 and 10', 'dotted-map-wordpress');
         }
         
-        // Validate countries
+        // Validate countries: two or three letters. The renderer takes alpha-3 codes (USA),
+        // the country list above is alpha-2 (US); which one the plugin uses is not settled here.
         if (isset($config['countries']) && is_array($config['countries'])) {
-            $available_countries = $this->get_available_countries();
             foreach ($config['countries'] as $country) {
-                if (!in_array(strtoupper($country), $available_countries)) {
+                if (!is_string($country) || !preg_match('/^[A-Za-z]{2,3}\z/', $country)) {
                     $errors[] = sprintf(__('Country code "%s" is not supported', 'dotted-map-wordpress'), $country);
                 }
             }

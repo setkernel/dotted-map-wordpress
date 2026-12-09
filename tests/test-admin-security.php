@@ -118,6 +118,20 @@ if (!$response || !$response['success'] || count($database->calls) !== 1) {
     $failures[] = 'countries saved as ' . json_encode($database->calls[0][1]['config']['countries']) . ', expected ["US","CA"]';
 }
 
+// 2b. Alpha-3 codes, the only ones the renderer accepts, save and preview too
+$database->calls = array();
+$response = call_handler($admin, 'ajax_save_map', array_merge($valid, array('countries' => 'usa, CAN')));
+if (!$response || !$response['success'] || count($database->calls) !== 1) {
+    $failures[] = 'a map with countries "usa, CAN" did not save: ' . json_encode($response);
+} elseif ($database->calls[0][1]['config']['countries'] !== array('USA', 'CAN')) {
+    $failures[] = 'countries saved as ' . json_encode($database->calls[0][1]['config']['countries']) . ', expected ["USA","CAN"]';
+}
+$frontend->renders = 0;
+$response = call_handler($admin, 'ajax_preview_map', array_merge($valid, array('countries' => 'USA, CAN')));
+if (!$response || !$response['success'] || $frontend->renders !== 1) {
+    $failures[] = 'a preview with countries "USA, CAN" did not render: ' . json_encode($response);
+}
+
 // 3. Settings that are not what the form allows are rejected before they reach the database or a render
 $hostile = array(
     'color' => '#333" onmouseover="alert(1)',
