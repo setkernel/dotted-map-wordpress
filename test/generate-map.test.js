@@ -147,3 +147,24 @@ test('every alpha-2 code the plugin accepts maps to a country the library has', 
         assert.doesNotThrow(() => new DottedMap({ width: 10, height: 10, countries: [id] }), `${alpha2} maps to ${id}`);
     }
 });
+
+test('keeps hexagon dots apart on both grids, like circles', () => {
+    for (const grid of ['vertical', 'diagonal']) {
+        for (const radius of [2, 4]) {
+            const result = run({ config: { ...defaultConfig, shape: 'hexagon', grid, radius }, pins: [] });
+            assert.strictEqual(result.status, 0, result.stderr);
+            const hexagons = [...result.stdout.matchAll(/<polygon points="([^"]+)"/g)].map((m) =>
+                m[1].split(' ').map((point) => point.split(',').map(Number))
+            );
+            assert.ok(hexagons.length > 1000, `${grid} map has ${hexagons.length} hexagons`);
+            // Neighbouring dots sit one viewBox unit apart on both grids, so a hexagon
+            // reaching under 0.5 from its centre keeps clear of every neighbour
+            const reach = Math.max(...hexagons.map((points) => {
+                const cx = points.reduce((sum, [x]) => sum + x, 0) / points.length;
+                const cy = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
+                return Math.max(...points.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+            }));
+            assert.ok(reach < 0.5, `${grid} hexagons of radius ${radius} px reach ${reach} grid units`);
+        }
+    }
+});

@@ -19,8 +19,9 @@ try {
     process.exit(1);
 }
 
-// Dot spacing in pixels: at least MIN_DOT_SPACING, SPACING_PER_RADIUS times the dot
-// radius (so dots never touch), and wide enough for at most MAX_DOTS grid cells
+// Dot spacing in pixels: at least MIN_DOT_SPACING, SPACING_PER_RADIUS times the dot's
+// outer radius (so dots of either shape never touch), and wide enough for at most
+// MAX_DOTS grid cells
 const MIN_DOT_SPACING = 4;
 const SPACING_PER_RADIUS = 2.5;
 const MAX_DOTS = 10000;
@@ -103,6 +104,11 @@ try {
     const spacing = Math.max(MIN_DOT_SPACING, radius * SPACING_PER_RADIUS, Math.sqrt((width * height) / MAX_DOTS));
     // Pixels to grid units, to 3 decimals: every dot repeats it in the SVG
     const toGridUnits = (pixels) => Math.round((pixels / spacing) * 1000) / 1000;
+    // The library draws a hexagon reaching twice the radius it gets from its centre
+    // (√3 × radius to each side, 2 × radius up and down), so halve it for hexagons:
+    // for both shapes the configured radius is then the dot's outer radius.
+    const radiusPerLibraryRadius = config.shape === 'hexagon' ? 2 : 1;
+    const toLibraryRadius = (pixels) => toGridUnits(pixels / radiusPerLibraryRadius);
     const mapSettings = {
         width: Math.max(1, Math.round(width / spacing)),
         height: Math.max(1, Math.round(height / spacing)),
@@ -128,7 +134,7 @@ try {
                     const svgOptions = { ...(pin.svgOptions || {}) };
                     // Pin radii are pixels too: scale them to grid units like the dots
                     if (Number.isFinite(parseFloat(svgOptions.radius))) {
-                        svgOptions.radius = toGridUnits(parseFloat(svgOptions.radius));
+                        svgOptions.radius = toLibraryRadius(parseFloat(svgOptions.radius));
                     }
                     map.addPin({
                         lat: parseFloat(pin.lat),
@@ -173,7 +179,7 @@ try {
     }
     
     // Generate SVG, with the radius in grid units
-    const svg = map.getSVG({ ...svgSettings, radius: toGridUnits(radius) });
+    const svg = map.getSVG({ ...svgSettings, radius: toLibraryRadius(radius) });
     
     // The library only sets a viewBox: show the map at the configured size
     // (frontend.css lets it shrink to its container, keeping the aspect ratio)

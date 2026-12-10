@@ -116,10 +116,11 @@ The plugin includes built-in caching for better performance:
 
 ### How dots are sized
 
-Width, height and dot radius are pixels. The plugin turns them into the
-library's dot grid with a dot spacing: the larger of 4 px, 2.5 times the dot
-radius (so dots never touch), and whatever spacing keeps the map at or under
-10,000 grid cells. The default 800 × 400 world map with 2 px dots is a
+Width, height and dot radius are pixels. The dot radius is a dot's outer
+radius: a circle's radius, or the distance from a hexagon's centre to its tips.
+The plugin turns them into the library's dot grid with a dot spacing: the
+larger of 4 px, 2.5 times the dot radius (so dots of either shape never touch),
+and whatever spacing keeps the map at or under 10,000 grid cells. The default 800 × 400 world map with 2 px dots is a
 141 × 71 grid of about 3,600 dots, a 185 KB SVG.
 
 ## Technical Details
