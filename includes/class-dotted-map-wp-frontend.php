@@ -99,17 +99,24 @@ class Dotted_Map_WP_Frontend {
             $map['config']['height'] = intval($atts['height']);
         }
         
-        $use_cache = $atts['cache'] === 'true' && get_option('dotted_map_wp_enable_cache', true);
+        // cache="false" makes every view a multi-second render, and any post author can
+        // write it, so only honour it for admins checking a change
+        $skip_cache = $atts['cache'] === 'false' && current_user_can('manage_options');
+        $use_cache = !$skip_cache && get_option('dotted_map_wp_enable_cache', true);
         $svg = $this->get_map_svg($map, $use_cache);
         
         return $this->wrap_svg($svg, $map, $atts);
     }
     
     /**
-     * Get the map SVG, from the transient cache when $use_cache is true
+     * Get the map SVG, from the transient cache when $use_cache is true.
+     * A failed render is never cached: it returns the failure placeholder,
+     * and the next view tries again.
      */
     private function get_map_svg($map, $use_cache) {
-        $cache_key = 'dotted_map_' . $map['id'] . '_' . md5(serialize($map['config']) . serialize($map['pins']));
+        // "v2": since #15 the grid is sized from a dot spacing, not one dot per pixel,
+        // so SVGs cached before then are not served (they expire on their own)
+        $cache_key = 'dotted_map_v2_' . $map['id'] . '_' . md5(serialize($map['config']) . serialize($map['pins']));
         
         if ($use_cache) {
             $cached_svg = get_transient($cache_key);
@@ -120,6 +127,10 @@ class Dotted_Map_WP_Frontend {
         
         $svg = $this->generate_map_svg($map['config'], $map['pins']);
         
+        if ($svg === false) {
+            return $this->generate_svg_placeholder($map['config'], $map['pins'], __('Map unavailable', 'dotted-map-wordpress'));
+        }
+        
         if ($use_cache) {
             $cache_duration = get_option('dotted_map_wp_cache_duration', 3600);
             set_transient($cache_key, $svg, $cache_duration);
@@ -129,51 +140,80 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
-     * Generate map SVG using dotted-map-next library
+     * Render the map SVG with assets/js/generate-map.js (Node.js and dotted-map-next).
+     * Returns false when it could not render; the reason goes to error_log when WP_DEBUG is on.
      */
     public function generate_map_svg($config, $pins = array()) {
-        // Path to the dotted-map-next library
-        $lib_path = DOTTED_MAP_WP_PLUGIN_DIR . 'vendor/dotted-map-next/';
+        if (!$this->can_start_processes()) {
+            $this->log_render_error('proc_open is disabled on this server, so maps cannot be rendered');
+            return false;
+        }
         
-        // Check if we have Node.js available for server-side rendering
-        if ($this->has_nodejs()) {
-            return $this->generate_svg_nodejs($config, $pins);
-        } else {
-            // Fallback to client-side rendering
-            return $this->generate_svg_placeholder($config, $pins);
+        $node_script = DOTTED_MAP_WP_PLUGIN_DIR . 'assets/js/generate-map.js';
+        $input_file = tempnam(sys_get_temp_dir(), 'dotted_map_');
+        $error_file = tempnam(sys_get_temp_dir(), 'dotted_map_err_');
+        if ($input_file === false || $error_file === false) {
+            $this->log_render_error('could not create temporary files in ' . sys_get_temp_dir());
+            return false;
+        }
+        file_put_contents($input_file, json_encode(array('config' => $config, 'pins' => $pins)));
+        
+        // stderr goes to a file, so a chatty stderr cannot block on a full pipe
+        // while this process waits for stdout
+        $command = 'node ' . escapeshellarg($node_script) . ' ' . escapeshellarg($input_file);
+        $descriptors = array(
+            0 => array('pipe', 'r'),
+            1 => array('pipe', 'w'),
+            2 => array('file', $error_file, 'w'),
+        );
+        $process = @proc_open($command, $descriptors, $pipes);
+        
+        $svg = '';
+        $status = -1;
+        if (is_resource($process)) {
+            fclose($pipes[0]);
+            $svg = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $status = proc_close($process);
+        }
+        $stderr = (string) @file_get_contents($error_file);
+        @unlink($input_file);
+        @unlink($error_file);
+        
+        if ($status !== 0 || strpos(ltrim((string) $svg), '<svg') !== 0) {
+            $this->log_render_error(sprintf('generate-map.js exited with status %d: %s', $status, trim($stderr)));
+            return false;
+        }
+        
+        return $svg;
+    }
+    
+    /**
+     * Whether proc_open can run here: hosts often list it in disable_functions
+     */
+    private function can_start_processes() {
+        $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+        foreach (array('proc_open', 'proc_close') as $function) {
+            if (!function_exists($function) || in_array($function, $disabled, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    
+    /**
+     * Log why a render failed, when WP_DEBUG is on
+     */
+    private function log_render_error($message) {
+        if (defined('WP_DEBUG') && WP_DEBUG) {
+            error_log('Dotted Map: render failed: ' . $message);
         }
     }
     
     /**
-     * Generate SVG using Node.js (server-side)
+     * Placeholder SVG shown in place of a map, at the map's size
      */
-    private function generate_svg_nodejs($config, $pins) {
-        $node_script = DOTTED_MAP_WP_PLUGIN_DIR . 'assets/js/generate-map.js';
-        
-        // Prepare data
-        $data = array(
-            'config' => $config,
-            'pins' => $pins
-        );
-        
-        $json_data = json_encode($data);
-        $temp_file = tempnam(sys_get_temp_dir(), 'dotted_map_');
-        file_put_contents($temp_file, $json_data);
-        
-        // Execute Node.js script
-        $command = "node " . escapeshellarg($node_script) . " " . escapeshellarg($temp_file);
-        $output = shell_exec($command);
-        
-        // Clean up
-        unlink($temp_file);
-        
-        return $output ? $output : $this->generate_svg_placeholder($config, $pins);
-    }
-    
-    /**
-     * Generate SVG placeholder for client-side rendering
-     */
-    private function generate_svg_placeholder($config, $pins) {
+    private function generate_svg_placeholder($config, $pins, $message = null) {
         $width = $config['width'];
         $height = $config['height'];
         $bg_color = $config['backgroundColor'];
@@ -181,7 +221,7 @@ class Dotted_Map_WP_Frontend {
         $svg = "<svg width=\"{$width}\" height=\"{$height}\" xmlns=\"http://www.w3.org/2000/svg\">";
         $svg .= "<rect width=\"{$width}\" height=\"{$height}\" fill=\"{$bg_color}\"/>";
         $svg .= "<text x=\"50%\" y=\"50%\" text-anchor=\"middle\" dy=\".3em\" font-size=\"16\" fill=\"#666\">";
-        $svg .= __('Loading map...', 'dotted-map-wordpress');
+        $svg .= $message === null ? __('Loading map...', 'dotted-map-wordpress') : $message;
         $svg .= "</text>";
         $svg .= "</svg>";
         
@@ -203,26 +243,21 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
-     * Check if Node.js is available
-     */
-    private function has_nodejs() {
-        $output = shell_exec('node --version 2>&1');
-        return $output && strpos($output, 'v') === 0;
-    }
-    
-    /**
-     * AJAX: Render map
+     * AJAX: Render map. Public (nopriv) for window.DottedMapWordPress.reloadMap in
+     * frontend.js; the shortcode itself prints the SVG inline and does not need it.
      */
     public function ajax_render_map() {
-        if (!wp_verify_nonce($_POST['nonce'], 'dotted_map_frontend_nonce')) {
+        $nonce = isset($_POST['nonce']) ? (string) $_POST['nonce'] : '';
+        if (!wp_verify_nonce($nonce, 'dotted_map_frontend_nonce')) {
             wp_die(__('Security check failed', 'dotted-map-wordpress'));
         }
         
-        $map_id = intval($_POST['map_id']);
-        $map = $this->database->get_map($map_id);
+        $map_id = isset($_POST['map_id']) ? intval($_POST['map_id']) : 0;
+        $map = $map_id > 0 ? $this->database->get_map($map_id) : null;
         
         if (!$map) {
             wp_send_json_error(__('Map not found', 'dotted-map-wordpress'));
+            return;
         }
         
         // This endpoint is public (nopriv) and a render costs seconds of CPU, so
@@ -233,33 +268,16 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
-     * Get available countries for dotted-map-next
+     * Country codes a map can be filtered by: ISO 3166 alpha-2 code => the
+     * dotted-map-next id (alpha-3). generate-map.js reads the same file.
      */
     public function get_available_countries() {
-        // These are the countries supported by dotted-map-next
-        return array(
-            'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT',
-            'AU', 'AW', 'AX', 'AZ', 'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI',
-            'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS', 'BT', 'BV', 'BW', 'BY',
-            'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN',
-            'CO', 'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM',
-            'DO', 'DZ', 'EC', 'EE', 'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK',
-            'FM', 'FO', 'FR', 'GA', 'GB', 'GD', 'GE', 'GF', 'GG', 'GH', 'GI', 'GL',
-            'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY', 'HK', 'HM',
-            'HN', 'HR', 'HT', 'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR',
-            'IS', 'IT', 'JE', 'JM', 'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN',
-            'KP', 'KR', 'KW', 'KY', 'KZ', 'LA', 'LB', 'LC', 'LI', 'LK', 'LR', 'LS',
-            'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK',
-            'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW',
-            'MX', 'MY', 'MZ', 'NA', 'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP',
-            'NR', 'NU', 'NZ', 'OM', 'PA', 'PE', 'PF', 'PG', 'PH', 'PK', 'PL', 'PM',
-            'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS', 'RU', 'RW',
-            'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM',
-            'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF',
-            'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW',
-            'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI',
-            'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW'
-        );
+        static $countries = null;
+        if ($countries === null) {
+            $json = file_get_contents(DOTTED_MAP_WP_PLUGIN_DIR . 'assets/js/country-codes.json');
+            $countries = $json === false ? array() : (array) json_decode($json, true);
+        }
+        return $countries;
     }
     
     /**
@@ -299,11 +317,12 @@ class Dotted_Map_WP_Frontend {
             $errors[] = __('Radius must be between 0.1 and 10', 'dotted-map-wordpress');
         }
         
-        // Validate countries
+        // Validate countries: alpha-2 codes, or the library's own ids, which maps saved before took
         if (isset($config['countries']) && is_array($config['countries'])) {
             $available_countries = $this->get_available_countries();
             foreach ($config['countries'] as $country) {
-                if (!in_array(strtoupper($country), $available_countries)) {
+                $code = strtoupper(trim($country));
+                if (!isset($available_countries[$code]) && !in_array($code, $available_countries, true)) {
                     $errors[] = sprintf(__('Country code "%s" is not supported', 'dotted-map-wordpress'), $country);
                 }
             }
