@@ -1,0 +1,13 @@
+# .github/workflows/ci.yml in every setkernel repo: the 6-line caller of setkernel/hq's one CI (hq#1257).
+# Copy it as is. A repo that deploys, has OpenTofu or needs checks beyond make check (or npm test and build)
+# adds one line under `uses:`, for example
+#   with: { deploy: true, tofu_dir: infra, check: "npm ci && npm run validate" }
+# The permissions are the most any job asks for; each job of hq's ci.yml takes only its own. The schedule is the
+# weekly tofu drift check and runs nothing else. Variables, Infisical identities and secrets: the header of hq's ci.yml.
+on: { pull_request: {}, push: { branches: [master] }, workflow_dispatch: {}, schedule: [{ cron: "17 6 * * 1" }] }
+permissions: { contents: read, id-token: write, pull-requests: write, actions: read, issues: write }
+jobs:
+  ci:
+    uses: setkernel/hq/.github/workflows/ci.yml@main
+    with: { check: "npm ci && npm run lint && npm test" }
+    secrets: { CF_ACCESS_CLIENT_ID: "${{ secrets.CF_ACCESS_CLIENT_ID }}", CF_ACCESS_CLIENT_SECRET: "${{ secrets.CF_ACCESS_CLIENT_SECRET }}" }

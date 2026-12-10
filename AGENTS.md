@@ -20,7 +20,7 @@ Prerequisites: Node.js 24 and the PHP CLI (`php`) on PATH.
 # lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
 # build:    none (plain PHP, CSS and JS, no compile step; `npm run build` is a no-op)
 ```
-There is no CI in this repo, so run `npm run lint && npm test` yourself before you commit.
+CI (`.github/workflows/ci.yml`, the hq caller) runs `npm ci && npm run lint && npm test`; run the same before you commit.
 
 ## Deploy
 No deploy. Nothing in this repo publishes the plugin; sites install it by copying the folder
