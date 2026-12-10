@@ -4,32 +4,28 @@ A modern WordPress plugin for creating beautiful SVG maps filled with dots using
 
 ## Features
 
-- 🗺️ **Beautiful SVG Maps** - Create stunning dotted maps for the world or specific countries
-- 🎨 **Customizable Design** - Choose colors, shapes (circle/hexagon), grid patterns, and more
-- 📱 **Responsive Design** - Maps automatically adapt to different screen sizes
-- 🚀 **High Performance** - Built with modern web standards and optimized for speed
-- 🔒 **Security First** - All inputs are sanitized and validated
-- 🎯 **Easy to Use** - Intuitive WordPress admin interface
-- 📦 **Shortcode Support** - Embed maps anywhere with simple shortcodes
-- 🎭 **No Dependencies** - Pure SVG output, no external services required
+- 🗺️ **SVG Maps** - Dotted maps of the world or of chosen countries, rendered on the server
+- 🎨 **Customizable Design** - Choose colors, shapes (circle/hexagon), grid pattern and dot size
+- 💾 **Cached Rendering** - Rendered SVGs are kept in WordPress transients
+- 📦 **Shortcode Support** - Embed maps anywhere with the `[dotted-map]` shortcode
+- 🧹 **Clean Uninstall** - Deleting the plugin removes its table, options and cached maps
 
 ## Installation
 
-1. Download the plugin files
-2. Upload to your WordPress `/wp-content/plugins/` directory
-3. Activate the plugin through the WordPress admin
+1. Copy the plugin folder into your WordPress `/wp-content/plugins/` directory
+2. Install the renderer's dependencies from the lockfile, in the plugin folder:
+   ```bash
+   cd /path/to/wp-content/plugins/dotted-map-wordpress
+   npm ci
+   ```
+3. Activate the plugin through the WordPress admin (on a multisite network, network activation sets it up on every site)
 4. Go to **Dotted Maps** in your WordPress admin menu
 
-### Optional: Server-side Rendering
+### Rendering needs Node.js
 
-For better performance, you can install Node.js and the dotted-map-next library:
-
-```bash
-cd /path/to/your/plugin
-npm install @setkernel/dotted-map-next
-```
-
-This enables server-side SVG generation for faster loading times.
+Maps are rendered on the server by `assets/js/generate-map.js`, which PHP runs with `node`.
+The server needs Node.js 24 on the web server user's `PATH` and the plugin's `node_modules`
+(step 2 above). Without them, every map shows a "Loading map..." placeholder instead.
 
 ## Usage
 
@@ -93,18 +89,24 @@ US, CA, MX
 
 Configure default values for new maps in **Dotted Maps > Settings**:
 
-- Default width and height
-- Default grid pattern
-- Default shape
-- Default colors
-- Cache settings
+- Default width and height (100-2000px)
+- Default grid pattern (vertical or diagonal)
+- Default shape (circle or hexagon)
+- Default dot and background colors (`#rrggbb`)
+- Default dot radius (0.1-10)
+- Enable cache, and cache duration (60 seconds to 30 days)
+
+Each value is checked with the same rules as a map's settings. A rejected value is not
+saved, and the page says which one and why.
 
 ### Caching
 
 The plugin includes built-in caching for better performance:
 - SVG output is cached using WordPress transients
 - Cache duration is configurable (default: 1 hour)
-- Cache can be disabled per shortcode
+- Caching can be turned off in Settings, or per shortcode with `cache="false"`
+- The public render endpoint and the map previews on **All Maps** always use the cache
+- Saving or deleting a map clears its cached SVGs; deactivating the plugin clears all of them
 
 ## Technical Details
 
@@ -112,24 +114,22 @@ The plugin includes built-in caching for better performance:
 
 - **WordPress**: 5.0 or higher
 - **PHP**: 7.4 or higher
-- **Optional**: Node.js 14+ for server-side rendering
+- **Node.js**: 24, for server-side rendering (see Installation)
 
 ### Architecture
 
-The plugin follows WordPress best practices:
-- Object-oriented PHP code
-- Proper sanitization and validation
-- Responsive admin interface
-- SEO-friendly SVG output
-- Accessibility support
+- Object-oriented PHP: one main class (`Dotted_Map_WordPress`) and one class each for the
+  database, admin screens and frontend
+- On every load the plugin compares the stored schema version (`dotted_map_wp_db_version`)
+  with the code's and, when it is older, updates the table with `dbDelta`
 
 ### File Structure
 
 ```
 dotted-map-wordpress/
 ├── dotted-map-wordpress.php    # Main plugin file
+├── uninstall.php               # Removes the table, options and cached maps
 ├── includes/                   # PHP classes
-│   ├── class-dotted-map-wp.php
 │   ├── class-dotted-map-wp-admin.php
 │   ├── class-dotted-map-wp-frontend.php
 │   └── class-dotted-map-wp-database.php
@@ -142,6 +142,7 @@ dotted-map-wordpress/
 │       ├── frontend.js
 │       └── generate-map.js
 ├── test/                       # Node tests for generate-map.js
+├── tests/                      # PHP tests, run with stubs instead of WordPress
 ├── package.json                # Node.js dependencies and scripts
 ├── package-lock.json           # Locked dependency versions
 ├── AGENTS.md                   # Notes for contributors and coding agents
@@ -166,7 +167,7 @@ Prerequisites: Node.js 24+ (with npm) and the PHP 7.4+ CLI.
 
 ```bash
 npm run lint    # node --check on the JS, php -l on the PHP
-npm test        # node:test suite for the server-side renderer (assets/js/generate-map.js)
+npm test        # node:test suite for generate-map.js, then the PHP scripts in tests/
 npm run build   # no-op: the plugin ships as plain PHP/JS/CSS
 ```
 
@@ -191,27 +192,20 @@ CREATE TABLE wp_dotted_maps (
 
 ### Hooks and Filters
 
-**Actions:**
-- `dotted_map_wp_loaded` - Fired when plugin is fully loaded
-
-The plugin does not provide any filters yet.
+The plugin does not provide any actions or filters yet.
 
 ## Security
 
-The plugin follows WordPress security best practices:
-- All inputs are sanitized using WordPress functions
-- Database queries use prepared statements
-- Nonce verification for all AJAX requests
-- Capability checks for admin functions
-- XSS protection through proper escaping
+- Admin pages require the `manage_options` capability
+- Admin AJAX requests and the Settings form check a nonce
+- Map and settings input is sanitized, and settings are validated before they are saved
+- Queries with user input use prepared statements
 
 ## Performance
 
 - SVG output is cached using WordPress transients
-- Lazy loading support for maps below the fold
-- Optimized database queries
-- Minimal JavaScript footprint
-- No external dependencies
+- Each card on **All Maps** loads its preview with one request, from the cache
+- Frontend CSS and JS load only on pages that use the shortcode
 
 ## Troubleshooting
 
@@ -227,10 +221,13 @@ The plugin follows WordPress security best practices:
 - Check for JavaScript conflicts
 - Verify AJAX is working properly
 
+**Map shows "Loading map..." and never renders:**
+- Check that `node --version` works for the web server user and prints v24
+- Check that `node_modules/` exists in the plugin folder (run `npm ci` there)
+
 **Performance issues:**
 - Enable caching in plugin settings
-- Install Node.js for server-side rendering
-- Optimize map dimensions
+- Use smaller map dimensions
 
 ### Debug Mode
 
@@ -239,6 +236,11 @@ Add this to your `wp-config.php` to enable debug logging:
 define('WP_DEBUG', true);
 define('WP_DEBUG_LOG', true);
 ```
+
+## Uninstalling
+
+Deactivating the plugin clears its cached maps. Deleting it from **Plugins** also drops the
+`{prefix}dotted_maps` table and removes its options, on every site of a multisite network.
 
 ## Contributing
 
@@ -256,7 +258,6 @@ define('WP_DEBUG_LOG', true);
 - WordPress admin interface
 - Shortcode support
 - Caching system
-- Responsive design
 
 ## Support
 

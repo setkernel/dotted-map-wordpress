@@ -10,6 +10,17 @@ if (!defined('ABSPATH')) {
 class Dotted_Map_WP_Database {
     
     /**
+     * Schema version. Raise it whenever create_tables() changes, so
+     * maybe_upgrade() runs dbDelta on sites that update by copying files.
+     */
+    const DB_VERSION = '1.0.0';
+    
+    /**
+     * Option that stores the schema version a site's table was built with
+     */
+    const DB_VERSION_OPTION = 'dotted_map_wp_db_version';
+    
+    /**
      * Table name for maps
      */
     private $table_name;
@@ -43,6 +54,81 @@ class Dotted_Map_WP_Database {
         
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
         dbDelta($sql);
+    }
+    
+    /**
+     * Create or update the table when the stored schema version is older than
+     * DB_VERSION. Runs on plugins_loaded, for the current site.
+     *
+     * @return bool True when the schema was upgraded.
+     */
+    public function maybe_upgrade() {
+        $installed = get_option(self::DB_VERSION_OPTION, '0');
+        
+        if (version_compare((string) $installed, self::DB_VERSION, '>=')) {
+            return false;
+        }
+        
+        $this->create_tables();
+        $this->set_default_options();
+        update_option(self::DB_VERSION_OPTION, self::DB_VERSION);
+        
+        return true;
+    }
+    
+    /**
+     * Names of every option the plugin stores, including retired ones
+     */
+    public static function option_names() {
+        return array(
+            'dotted_map_wp_version',
+            self::DB_VERSION_OPTION,
+            'dotted_map_wp_default_width',
+            'dotted_map_wp_default_height',
+            'dotted_map_wp_default_grid',
+            'dotted_map_wp_default_shape',
+            'dotted_map_wp_default_color',
+            'dotted_map_wp_default_background_color',
+            'dotted_map_wp_default_radius',
+            'dotted_map_wp_enable_cache',
+            'dotted_map_wp_cache_duration',
+            'dotted_map_wp_admin_notices'
+        );
+    }
+    
+    /**
+     * Delete cached SVGs (dotted_map_* transients) from the current site's
+     * options table: one map's when $map_id is given, every map's otherwise.
+     * Sites with a persistent object cache keep transients there instead; see
+     * Dotted_Map_WP_Frontend::clear_map_cache() and wp_cache_flush().
+     */
+    public static function delete_cached_svgs($map_id = null) {
+        global $wpdb;
+        
+        $key_prefix = 'dotted_map_' . ($map_id === null ? '' : intval($map_id) . '_');
+        
+        foreach (array('_transient_', '_transient_timeout_') as $option_prefix) {
+            $wpdb->query($wpdb->prepare(
+                "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
+                $wpdb->esc_like($option_prefix . $key_prefix) . '%'
+            ));
+        }
+    }
+    
+    /**
+     * Remove everything the plugin stored on the current site: the maps
+     * table, the options and the cached SVGs. Called by uninstall.php.
+     */
+    public static function uninstall_site() {
+        global $wpdb;
+        
+        $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}dotted_maps");
+        
+        foreach (self::option_names() as $option) {
+            delete_option($option);
+        }
+        
+        self::delete_cached_svgs();
     }
     
     /**
@@ -150,11 +236,15 @@ class Dotted_Map_WP_Database {
     public function delete_map($id) {
         global $wpdb;
         
-        return $wpdb->delete(
+        $result = $wpdb->delete(
             $this->table_name,
             array('id' => intval($id)),
             array('%d')
         );
+        
+        self::delete_cached_svgs(intval($id));
+        
+        return $result;
     }
     
     /**

@@ -27,9 +27,11 @@ No deploy. Nothing in this repo publishes the plugin; sites install it by copyin
 into `wp-content/plugins/`. No Infisical project.
 
 ## Layout
-- `dotted-map-wordpress.php`: plugin header, constants, activation (creates the table and a default world map).
-- `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table and options), `-admin`
-  (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache), `class-dotted-map-wp.php` (core helpers).
+- `dotted-map-wordpress.php`: plugin header, constants and the one main class: requirements notice, action links,
+  activation (the table and a default world map, on every site when network-activated), the schema upgrade check, deactivation.
+- `uninstall.php`: drops the table, options and cached SVGs on every site.
+- `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table, options, schema version `DB_VERSION`), `-admin`
+  (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache).
 - `assets/css/`, `assets/js/`: admin and frontend styles and scripts.
 - `assets/js/generate-map.js`: Node CLI the PHP side runs for server-side SVG rendering.
 - `test/`: `node:test` tests for `generate-map.js`. `tests/`: plain PHP scripts, no WordPress needed. There is no WordPress test harness yet.
