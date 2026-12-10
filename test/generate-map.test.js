@@ -85,3 +85,65 @@ test('says why the library failed to load, and prints nothing to stdout', () => 
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+// The default map the plugin creates on activation (dotted-map-wordpress.php)
+const defaultConfig = { ...baseConfig, width: 800, height: 400, radius: 2 };
+
+function viewBox(svg) {
+    const match = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    assert.ok(match, 'SVG has no viewBox');
+    return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+test('keeps the default world map small, with dots that do not overlap', () => {
+    const result = run({ config: defaultConfig, pins: [] });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(result.stdout.length < 500 * 1024, `default map SVG is ${result.stdout.length} bytes`);
+    const dots = (result.stdout.match(/<circle /g) || []).length;
+    assert.ok(dots > 1000 && dots < 20000, `default map has ${dots} dots`);
+    // Dots sit one viewBox unit apart, so a radius under 0.5 keeps them apart
+    const radii = [...result.stdout.matchAll(/<circle [^>]*r="([\d.]+)"/g)].map((m) => Number(m[1]));
+    assert.ok(radii.length === dots, 'could not read every dot radius');
+    assert.ok(radii.every((r) => r < 0.5), `dot radius ${Math.max(...radii)} makes dots overlap`);
+});
+
+test('shows the SVG at the configured display size, with a grid of the same aspect ratio', () => {
+    const result = run({ config: defaultConfig, pins: [] });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^<svg [^>]*width="800" height="400"/);
+    const box = viewBox(result.stdout);
+    assert.ok(box.width < 800, `grid is ${box.width} dots across, one per pixel`);
+    assert.ok(Math.abs(box.width / box.height - 2) < 0.05, `grid is ${box.width}x${box.height}`);
+});
+
+test('renders a map filtered by the alpha-2 country codes the admin form asks for', () => {
+    const result = run({ config: { ...baseConfig, countries: ['US', 'ca'] }, pins: [] });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^<svg /);
+    assert.match(result.stdout, /<circle /);
+});
+
+test('still renders maps saved with the library\'s alpha-3 country codes', () => {
+    const result = run({ config: { ...baseConfig, countries: ['USA'] }, pins: [] });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.match(result.stdout, /<circle /);
+});
+
+test('rejects unknown country codes, naming them, and prints nothing to stdout', () => {
+    const result = run({ config: { ...baseConfig, countries: ['US', 'ZZ'] }, pins: [] });
+    assert.notStrictEqual(result.status, 0);
+    assert.strictEqual(result.stdout, '');
+    assert.match(result.stderr, /ZZ/);
+});
+
+test('every alpha-2 code the plugin accepts maps to a country the library has', () => {
+    const codes = require('../assets/js/country-codes.json');
+    const lib = require('@setkernel/dotted-map-next');
+    const DottedMap = lib.default || lib;
+    assert.ok(Object.keys(codes).length > 170);
+    for (const [alpha2, id] of Object.entries(codes)) {
+        assert.match(alpha2, /^[A-Z]{2}$/);
+        // The library throws "Invalid country codes" for an id it does not have
+        assert.doesNotThrow(() => new DottedMap({ width: 10, height: 10, countries: [id] }), `${alpha2} maps to ${id}`);
+    }
+});
