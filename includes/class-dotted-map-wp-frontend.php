@@ -214,9 +214,12 @@ class Dotted_Map_WP_Frontend {
      * Placeholder SVG shown in place of a map, at the map's size
      */
     private function generate_svg_placeholder($config, $pins, $message = null) {
-        $width = $config['width'];
-        $height = $config['height'];
-        $bg_color = $config['backgroundColor'];
+        // Maps saved before input was validated can hold anything, and this SVG goes onto public pages
+        $width = intval($config['width'] ?? 0);
+        $height = intval($config['height'] ?? 0);
+        $bg_color = isset($config['backgroundColor']) && preg_match('/^#[0-9a-fA-F]{6}\z/', $config['backgroundColor'])
+            ? $config['backgroundColor']
+            : '#ffffff';
         
         $svg = "<svg width=\"{$width}\" height=\"{$height}\" xmlns=\"http://www.w3.org/2000/svg\">";
         $svg .= "<rect width=\"{$width}\" height=\"{$height}\" fill=\"{$bg_color}\"/>";
@@ -321,7 +324,7 @@ class Dotted_Map_WP_Frontend {
         if (isset($config['countries']) && is_array($config['countries'])) {
             $available_countries = $this->get_available_countries();
             foreach ($config['countries'] as $country) {
-                $code = strtoupper(trim($country));
+                $code = is_string($country) ? strtoupper(trim($country)) : '';
                 if (!isset($available_countries[$code]) && !in_array($code, $available_countries, true)) {
                     $errors[] = sprintf(__('Country code "%s" is not supported', 'dotted-map-wordpress'), $country);
                 }
