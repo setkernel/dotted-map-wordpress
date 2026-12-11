@@ -281,8 +281,8 @@ jQuery(document).ready(function($) {
         $('#dotted-map-pins-rows .dotted-map-pin-row').each(function() {
             var $row = $(this);
             var checks = [
-                ['.pin-lat', -90, 90, 'Latitude must be between -90 and 90'],
-                ['.pin-lng', -180, 180, 'Longitude must be between -180 and 180']
+                ['.pin-lat', -90, 90, dottedMapAdmin.strings.invalid_latitude],
+                ['.pin-lng', -180, 180, dottedMapAdmin.strings.invalid_longitude]
             ];
             checks.forEach(function(check) {
                 var $field = $row.find(check[0]);
@@ -297,16 +297,16 @@ jQuery(document).ready(function($) {
             var $url = $row.find('.pin-url');
             var url = $url.val().trim();
             if (url && !isHttpUrl(url)) {
-                addFieldError($url, 'Enter a full http:// or https:// address');
+                addFieldError($url, dottedMapAdmin.strings.invalid_url);
                 isValid = false;
             } else if (url && !$row.find('.pin-label').val().trim()) {
-                addFieldError($row.find('.pin-label'), 'A pin with a link needs a label');
+                addFieldError($row.find('.pin-label'), dottedMapAdmin.strings.pin_label_required);
                 isValid = false;
             }
 
             var $color = $row.find('.pin-color');
             if ($color.val().trim() && !/^#[0-9A-Fa-f]{6}$/.test($color.val().trim())) {
-                addFieldError($color, 'Please enter a valid hex color code');
+                addFieldError($color, dottedMapAdmin.strings.invalid_color);
                 isValid = false;
             }
         });

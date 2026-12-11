@@ -139,6 +139,10 @@ class Dotted_Map_WP_Admin {
                 /* translators: 1: minimum value, 2: maximum value */
                 'out_of_range' => __('Value must be between %1$s and %2$s', 'dotted-map-wordpress'),
                 'invalid_color' => __('Please enter a valid hex color code', 'dotted-map-wordpress'),
+                'invalid_latitude' => __('Latitude must be between -90 and 90', 'dotted-map-wordpress'),
+                'invalid_longitude' => __('Longitude must be between -180 and 180', 'dotted-map-wordpress'),
+                'invalid_url' => __('Enter a full http:// or https:// address', 'dotted-map-wordpress'),
+                'pin_label_required' => __('A pin with a link needs a label', 'dotted-map-wordpress'),
                 'preview' => __('Map preview', 'dotted-map-wordpress')
             )
         ));
@@ -386,7 +390,7 @@ class Dotted_Map_WP_Admin {
             $raw = is_scalar($input[$key]) ? trim((string) $input[$key]) : '';
 
             if ($key === 'cache_duration') {
-                $valid = preg_match('/^\d+$/', $raw) &&(int) $raw >= self::CACHE_DURATION_MIN && (int) $raw <= self::CACHE_DURATION_MAX;
+                $valid = preg_match('/^\d+$/', $raw) && (int) $raw >= self::CACHE_DURATION_MIN && (int) $raw <= self::CACHE_DURATION_MAX;
                 /* translators: 1: minimum seconds, 2: maximum seconds */
                 $error = $valid ? '' : sprintf(__('Cache duration must be between %1$d and %2$d seconds', 'dotted-map-wordpress'), self::CACHE_DURATION_MIN, self::CACHE_DURATION_MAX);
             } else {
