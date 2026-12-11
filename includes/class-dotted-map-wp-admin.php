@@ -231,11 +231,11 @@ class Dotted_Map_WP_Admin {
                             <table class="dotted-map-settings">
                                 <tr>
                                     <td>
-                                        <label for="map_width"><?php _e('Width', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_width"><?php _e('Display width (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_width" name="map_width" value="<?php echo esc_attr($map['config']['width']); ?>" min="100" max="2000">
                                     </td>
                                     <td>
-                                        <label for="map_height"><?php _e('Height', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_height"><?php _e('Display height (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_height" name="map_height" value="<?php echo esc_attr($map['config']['height']); ?>" min="100" max="2000">
                                     </td>
                                 </tr>
@@ -270,12 +270,12 @@ class Dotted_Map_WP_Admin {
                                 
                                 <tr>
                                     <td>
-                                        <label for="map_radius"><?php _e('Dot Radius', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_radius"><?php _e('Dot radius (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_radius" name="map_radius" value="<?php echo esc_attr($map['config']['radius']); ?>" min="1" max="10" step="0.1">
                                     </td>
                                     <td>
-                                        <label for="map_countries"><?php _e('Countries (comma separated)', 'dotted-map-wordpress'); ?></label>
-                                        <input type="text" id="map_countries" name="map_countries" value="<?php echo is_array($map['config']['countries']) ? implode(', ', $map['config']['countries']) : ''; ?>" placeholder="US, CA, MX">
+                                        <label for="map_countries"><?php _e('Countries (two-letter ISO codes, comma separated)', 'dotted-map-wordpress'); ?></label>
+                                        <input type="text" id="map_countries" name="map_countries" value="<?php echo is_array($map['config']['countries']) ? esc_attr(implode(', ', $map['config']['countries'])) : ''; ?>" placeholder="US, CA, MX">
                                     </td>
                                 </tr>
                             </table>
@@ -410,11 +410,11 @@ class Dotted_Map_WP_Admin {
                 <h2><?php _e('Default Settings', 'dotted-map-wordpress'); ?></h2>
                 <table class="form-table">
                     <tr>
-                        <th scope="row"><label for="default_width"><?php _e('Default Width', 'dotted-map-wordpress'); ?></label></th>
+                        <th scope="row"><label for="default_width"><?php _e('Default display width (px)', 'dotted-map-wordpress'); ?></label></th>
                         <td><input type="number" id="default_width" name="default_width" value="<?php echo esc_attr($settings['default_width']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
-                        <th scope="row"><label for="default_height"><?php _e('Default Height', 'dotted-map-wordpress'); ?></label></th>
+                        <th scope="row"><label for="default_height"><?php _e('Default display height (px)', 'dotted-map-wordpress'); ?></label></th>
                         <td><input type="number" id="default_height" name="default_height" value="<?php echo esc_attr($settings['default_height']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
@@ -520,30 +520,71 @@ class Dotted_Map_WP_Admin {
     }
 
     /**
+     * Refuse an admin AJAX request without a valid nonce or the manage_options capability.
+     * Returns true when the request may go on.
+     */
+    private function verify_ajax_request() {
+        if (!check_ajax_referer('dotted_map_nonce', 'nonce', false) || !current_user_can('manage_options')) {
+            wp_send_json_error(__('Security check failed', 'dotted-map-wordpress'), 403);
+            return false;
+        }
+        return true;
+    }
+    
+    /**
+     * Build a map config from the posted form fields
+     */
+    private function config_from_request() {
+        $countries = array_values(array_filter(
+            array_map(function ($code) { return strtoupper(trim($code)); }, explode(',', sanitize_text_field(wp_unslash($_POST['countries'] ?? '')))),
+            'strlen'
+        ));
+        
+        return array(
+            'width' => intval($_POST['width'] ?? 0),
+            'height' => intval($_POST['height'] ?? 0),
+            'grid' => sanitize_text_field(wp_unslash($_POST['grid'] ?? '')),
+            'shape' => sanitize_text_field(wp_unslash($_POST['shape'] ?? '')),
+            'color' => sanitize_text_field(wp_unslash($_POST['color'] ?? '')),
+            'backgroundColor' => sanitize_text_field(wp_unslash($_POST['backgroundColor'] ?? '')),
+            'radius' => floatval($_POST['radius'] ?? 0),
+            'countries' => $countries ? $countries : null,
+            'region' => null
+        );
+    }
+    
+    /**
+     * Send a JSON error and return false when the config is not one the form allows.
+     * Status 200, so admin.js's success handler shows the reasons.
+     */
+    private function check_config($config) {
+        $errors = dotted_map_wordpress()->frontend->validate_config($config);
+        if ($errors) {
+            wp_send_json_error(implode(' ', $errors));
+            return false;
+        }
+        return true;
+    }
+    
+    /**
      * AJAX: Save map
      */
     public function ajax_save_map() {
-        if (!wp_verify_nonce($_POST['nonce'], 'dotted_map_nonce')) {
-            wp_die(__('Security check failed', 'dotted-map-wordpress'));
+        if (!$this->verify_ajax_request()) {
+            return;
         }
         
         $map_data = array(
-            'id' => intval($_POST['map_id']),
-            'name' => sanitize_text_field($_POST['name']),
-            'description' => sanitize_textarea_field($_POST['description']),
-            'config' => array(
-                'width' => intval($_POST['width']),
-                'height' => intval($_POST['height']),
-                'grid' => sanitize_text_field($_POST['grid']),
-                'shape' => sanitize_text_field($_POST['shape']),
-                'color' => sanitize_text_field($_POST['color']),
-                'backgroundColor' => sanitize_text_field($_POST['backgroundColor']),
-                'radius' => floatval($_POST['radius']),
-                'countries' => !empty($_POST['countries']) ? array_map('trim', explode(',', $_POST['countries'])) : null,
-                'region' => null
-            ),
+            'id' => intval($_POST['map_id'] ?? 0),
+            'name' => sanitize_text_field(wp_unslash($_POST['name'] ?? '')),
+            'description' => sanitize_textarea_field(wp_unslash($_POST['description'] ?? '')),
+            'config' => $this->config_from_request(),
             'pins' => array() // TODO: Handle pins data
         );
+
+        if (!$this->check_config($map_data['config'])) {
+            return;
+        }
 
         $old_map = $map_data['id'] > 0 ? $this->database->get_map($map_data['id']) : null;
 
@@ -565,11 +606,11 @@ class Dotted_Map_WP_Admin {
      * AJAX: Delete map
      */
     public function ajax_delete_map() {
-        if (!wp_verify_nonce($_POST['nonce'], 'dotted_map_nonce')) {
-            wp_die(__('Security check failed', 'dotted-map-wordpress'));
+        if (!$this->verify_ajax_request()) {
+            return;
         }
         
-        $map_id = intval($_POST['map_id']);
+        $map_id = intval($_POST['map_id'] ?? 0);
         $map = $this->database->get_map($map_id);
         $result = $this->database->delete_map($map_id);
 
@@ -587,11 +628,11 @@ class Dotted_Map_WP_Admin {
      * AJAX: Get map
      */
     public function ajax_get_map() {
-        if (!wp_verify_nonce($_POST['nonce'], 'dotted_map_nonce')) {
-            wp_die(__('Security check failed', 'dotted-map-wordpress'));
+        if (!$this->verify_ajax_request()) {
+            return;
         }
         
-        $map_id = intval($_POST['map_id']);
+        $map_id = intval($_POST['map_id'] ?? 0);
         $map = $this->database->get_map($map_id);
         
         if ($map) {
@@ -605,22 +646,21 @@ class Dotted_Map_WP_Admin {
      * AJAX: Preview map
      */
     public function ajax_preview_map() {
-        if (!wp_verify_nonce($_POST['nonce'], 'dotted_map_nonce')) {
-            wp_die(__('Security check failed', 'dotted-map-wordpress'));
+        if (!$this->verify_ajax_request()) {
+            return;
         }
         
-        $config = array(
-            'width' => intval($_POST['width']),
-            'height' => intval($_POST['height']),
-            'grid' => sanitize_text_field($_POST['grid']),
-            'shape' => sanitize_text_field($_POST['shape']),
-            'color' => sanitize_text_field($_POST['color']),
-            'backgroundColor' => sanitize_text_field($_POST['backgroundColor']),
-            'radius' => floatval($_POST['radius']),
-            'countries' => !empty($_POST['countries']) ? array_map('trim', explode(',', $_POST['countries'])) : null
-        );
+        $config = $this->config_from_request();
         
-        $svg = $this->frontend->generate_map_svg($config, array());
+        if (!$this->check_config($config)) {
+            return;
+        }
+
+        $svg = dotted_map_wordpress()->frontend->generate_map_svg($config, array());
+
+        if ($svg === false) {
+            wp_send_json_error(__('The map could not be rendered. With WP_DEBUG on, the reason is in the PHP error log.', 'dotted-map-wordpress'));
+        }
 
         wp_send_json_success(array('svg' => $svg));
     }

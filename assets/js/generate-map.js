@@ -19,6 +19,37 @@ try {
     process.exit(1);
 }
 
+// Dot spacing in pixels: at least MIN_DOT_SPACING, SPACING_PER_RADIUS times the dot's
+// outer radius (so dots of either shape never touch), and wide enough for at most
+// MAX_DOTS grid cells
+const MIN_DOT_SPACING = 4;
+const SPACING_PER_RADIUS = 2.5;
+const MAX_DOTS = 10000;
+
+// The admin form takes ISO 3166 alpha-2 codes (US); the library keys countries by its
+// own ids, which are alpha-3 (USA). Also accept those ids, as maps saved before took them.
+const COUNTRY_IDS = require('./country-codes.json');
+
+function toLibraryCountries(countries) {
+    const known = new Set(Object.values(COUNTRY_IDS));
+    const ids = [];
+    const unknown = [];
+    for (const country of countries) {
+        const code = String(country).trim().toUpperCase();
+        if (COUNTRY_IDS[code]) {
+            ids.push(COUNTRY_IDS[code]);
+        } else if (known.has(code)) {
+            ids.push(code);
+        } else {
+            unknown.push(country);
+        }
+    }
+    if (unknown.length > 0) {
+        throw new Error(`Unknown country codes: ${unknown.join(', ')}`);
+    }
+    return ids;
+}
+
 // Get input file from command line arguments
 const inputFile = process.argv[2];
 
@@ -46,35 +77,50 @@ try {
         process.exit(1);
     }
     
-    // Create map settings
-    const mapSettings = {
-        width: parseInt(config.width),
-        height: parseInt(config.height),
-        grid: config.grid || 'vertical'
-    };
-    
-    // The library rejects null for these, so only pass them when set
-    if (Array.isArray(config.countries) && config.countries.length > 0) {
-        mapSettings.countries = config.countries;
-    }
-    if (config.region) {
-        mapSettings.region = config.region;
-    }
+    // Width, height and radius are display sizes in pixels
+    const width = parseInt(config.width);
+    const height = parseInt(config.height);
+    const radius = parseFloat(config.radius) || 2;
+    const grid = config.grid || 'vertical';
     
     // Validate map settings
-    if (mapSettings.width < 100 || mapSettings.width > 2000) {
+    if (width < 100 || width > 2000) {
         console.error('Error: Width must be between 100 and 2000');
         process.exit(1);
     }
     
-    if (mapSettings.height < 100 || mapSettings.height > 2000) {
+    if (height < 100 || height > 2000) {
         console.error('Error: Height must be between 100 and 2000');
         process.exit(1);
     }
     
-    if (!['vertical', 'diagonal'].includes(mapSettings.grid)) {
+    if (!['vertical', 'diagonal'].includes(grid)) {
         console.error('Error: Grid must be either "vertical" or "diagonal"');
         process.exit(1);
+    }
+    
+    // The library puts one dot per unit of its grid. Pick the pixels between dots
+    // so dots of this radius never touch and the map has at most MAX_DOTS grid cells.
+    const spacing = Math.max(MIN_DOT_SPACING, radius * SPACING_PER_RADIUS, Math.sqrt((width * height) / MAX_DOTS));
+    // Pixels to grid units, to 3 decimals: every dot repeats it in the SVG
+    const toGridUnits = (pixels) => Math.round((pixels / spacing) * 1000) / 1000;
+    // The library draws a hexagon reaching twice the radius it gets from its centre
+    // (√3 × radius to each side, 2 × radius up and down), so halve it for hexagons:
+    // for both shapes the configured radius is then the dot's outer radius.
+    const radiusPerLibraryRadius = config.shape === 'hexagon' ? 2 : 1;
+    const toLibraryRadius = (pixels) => toGridUnits(pixels / radiusPerLibraryRadius);
+    const mapSettings = {
+        width: Math.max(1, Math.round(width / spacing)),
+        height: Math.max(1, Math.round(height / spacing)),
+        grid
+    };
+    
+    // The library rejects null for these, so only pass them when set
+    if (Array.isArray(config.countries) && config.countries.length > 0) {
+        mapSettings.countries = toLibraryCountries(config.countries);
+    }
+    if (config.region) {
+        mapSettings.region = config.region;
     }
     
     // Create dotted map instance
@@ -85,11 +131,16 @@ try {
         pins.forEach(pin => {
             try {
                 if (pin.lat && pin.lng) {
+                    const svgOptions = { ...(pin.svgOptions || {}) };
+                    // Pin radii are pixels too: scale them to grid units like the dots
+                    if (Number.isFinite(parseFloat(svgOptions.radius))) {
+                        svgOptions.radius = toLibraryRadius(parseFloat(svgOptions.radius));
+                    }
                     map.addPin({
                         lat: parseFloat(pin.lat),
                         lng: parseFloat(pin.lng),
                         data: pin.data || {},
-                        svgOptions: pin.svgOptions || {}
+                        svgOptions
                     });
                 }
             } catch (error) {
@@ -103,7 +154,7 @@ try {
         shape: config.shape || 'circle',
         color: config.color || '#333333',
         backgroundColor: config.backgroundColor || '#ffffff',
-        radius: parseFloat(config.radius) || 2
+        radius
     };
     
     // Validate SVG settings
@@ -127,12 +178,13 @@ try {
         process.exit(1);
     }
     
-    // Generate SVG
-    const svg = map.getSVG(svgSettings);
+    // Generate SVG, with the radius in grid units
+    const svg = map.getSVG({ ...svgSettings, radius: toLibraryRadius(radius) });
     
-    // Output SVG
-    console.log(svg);
-    
+    // The library only sets a viewBox: show the map at the configured size
+    // (frontend.css lets it shrink to its container, keeping the aspect ratio)
+    console.log(svg.replace(/^<svg /, `<svg width="${width}" height="${height}" `));
+
 } catch (error) {
     console.error('Error generating map:', error.message);
     process.exit(1);
