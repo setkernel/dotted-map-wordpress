@@ -13,7 +13,12 @@ class Dotted_Map_WP_Admin {
      * Database instance
      */
     private $database;
-    
+
+    /**
+     * Frontend instance, for rendering previews
+     */
+    private $frontend;
+
     /**
      * Pin limits: each pin is a dot and some markup in every render
      */
@@ -24,8 +29,9 @@ class Dotted_Map_WP_Admin {
     /**
      * Constructor
      */
-    public function __construct() {
+    public function __construct(Dotted_Map_WP_Frontend $frontend) {
         $this->database = new Dotted_Map_WP_Database();
+        $this->frontend = $frontend;
         $this->init_hooks();
     }
     
@@ -39,6 +45,7 @@ class Dotted_Map_WP_Admin {
         add_action('wp_ajax_dotted_map_delete', array($this, 'ajax_delete_map'));
         add_action('wp_ajax_dotted_map_get', array($this, 'ajax_get_map'));
         add_action('wp_ajax_dotted_map_preview', array($this, 'ajax_preview_map'));
+        add_action('wp_ajax_dotted_map_card_preview', array($this, 'ajax_card_preview'));
     }
     
     /**
@@ -124,6 +131,18 @@ class Dotted_Map_WP_Admin {
                 'error' => __('An error occurred. Please try again.', 'dotted-map-wordpress'),
                 'success' => __('Map saved successfully!', 'dotted-map-wordpress'),
                 'loading' => __('Loading...', 'dotted-map-wordpress'),
+                'deleted' => __('Map deleted successfully', 'dotted-map-wordpress'),
+                'preview_unavailable' => __('Preview unavailable', 'dotted-map-wordpress'),
+                'save_map' => __('Save Map', 'dotted-map-wordpress'),
+                'preview_map' => __('Preview Map', 'dotted-map-wordpress'),
+                'required' => __('This field is required', 'dotted-map-wordpress'),
+                /* translators: 1: minimum value, 2: maximum value */
+                'out_of_range' => __('Value must be between %1$s and %2$s', 'dotted-map-wordpress'),
+                'invalid_color' => __('Please enter a valid hex color code', 'dotted-map-wordpress'),
+                'invalid_latitude' => __('Latitude must be between -90 and 90', 'dotted-map-wordpress'),
+                'invalid_longitude' => __('Longitude must be between -180 and 180', 'dotted-map-wordpress'),
+                'invalid_url' => __('Enter a full http:// or https:// address', 'dotted-map-wordpress'),
+                'pin_label_required' => __('A pin with a link needs a label', 'dotted-map-wordpress'),
                 'preview' => __('Map preview', 'dotted-map-wordpress')
             )
         ));
@@ -322,6 +341,92 @@ class Dotted_Map_WP_Admin {
     }
     
     /**
+     * Bounds of the cache duration, in seconds: one minute to 30 days
+     */
+    const CACHE_DURATION_MIN = 60;
+    const CACHE_DURATION_MAX = 2592000;
+
+    /**
+     * The nine settings on the Settings page. 'config' names the map config
+     * key whose validate_config() rule the setting uses.
+     */
+    private static function setting_fields() {
+        return array(
+            'default_width' => array('label' => __('Default Width', 'dotted-map-wordpress'), 'config' => 'width', 'type' => 'int', 'default' => 800),
+            'default_height' => array('label' => __('Default Height', 'dotted-map-wordpress'), 'config' => 'height', 'type' => 'int', 'default' => 400),
+            'default_grid' => array('label' => __('Default Grid', 'dotted-map-wordpress'), 'config' => 'grid', 'type' => 'string', 'default' => 'vertical'),
+            'default_shape' => array('label' => __('Default Shape', 'dotted-map-wordpress'), 'config' => 'shape', 'type' => 'string', 'default' => 'circle'),
+            'default_color' => array('label' => __('Default Dot Color', 'dotted-map-wordpress'), 'config' => 'color', 'type' => 'string', 'default' => '#333333'),
+            'default_background_color' => array('label' => __('Default Background Color', 'dotted-map-wordpress'), 'config' => 'backgroundColor', 'type' => 'string', 'default' => '#ffffff'),
+            'default_radius' => array('label' => __('Default Dot Radius', 'dotted-map-wordpress'), 'config' => 'radius', 'type' => 'float', 'default' => 2),
+            'enable_cache' => array('label' => __('Enable Cache', 'dotted-map-wordpress'), 'config' => null, 'type' => 'bool', 'default' => 1),
+            'cache_duration' => array('label' => __('Cache Duration', 'dotted-map-wordpress'), 'config' => null, 'type' => 'int', 'default' => 3600)
+        );
+    }
+
+    /**
+     * Validate submitted settings.
+     *
+     * @param array $input   Submitted values, already unslashed. A missing key keeps
+     *                       its current value, except enable_cache (an unticked checkbox).
+     * @param array $current The stored values.
+     * @return array 'values': the values to store, with each rejected one kept at its
+     *               current value; 'errors': one message per rejected value.
+     */
+    public static function sanitize_settings($input, $current) {
+        $values = $current;
+        $errors = array();
+
+        foreach (self::setting_fields() as $key => $field) {
+            if ($field['type'] === 'bool') {
+                $values[$key] = empty($input[$key]) ? 0 : 1;
+                continue;
+            }
+
+            if (!array_key_exists($key, $input)) {
+                continue;
+            }
+
+            $raw = is_scalar($input[$key]) ? trim((string) $input[$key]) : '';
+
+            if ($key === 'cache_duration') {
+                $valid = preg_match('/^\d+$/', $raw) && (int) $raw >= self::CACHE_DURATION_MIN && (int) $raw <= self::CACHE_DURATION_MAX;
+                /* translators: 1: minimum seconds, 2: maximum seconds */
+                $error = $valid ? '' : sprintf(__('Cache duration must be between %1$d and %2$d seconds', 'dotted-map-wordpress'), self::CACHE_DURATION_MIN, self::CACHE_DURATION_MAX);
+            } else {
+                $error = Dotted_Map_WP_Frontend::validate_config_value($field['config'], $raw);
+            }
+
+            if ($error !== '') {
+                /* translators: 1: setting name, 2: what is wrong with the value */
+                $errors[] = sprintf(__('%1$s: %2$s. The saved value was kept.', 'dotted-map-wordpress'), $field['label'], $error);
+                continue;
+            }
+
+            if ($field['type'] === 'int') {
+                $values[$key] = (int) $raw;
+            } elseif ($field['type'] === 'float') {
+                $values[$key] = (float) $raw;
+            } else {
+                $values[$key] = $raw;
+            }
+        }
+
+        return array('values' => $values, 'errors' => $errors);
+    }
+
+    /**
+     * The stored settings
+     */
+    private function get_settings() {
+        $settings = array();
+        foreach (self::setting_fields() as $key => $field) {
+            $settings[$key] = get_option('dotted_map_wp_' . $key, $field['default']);
+        }
+        return $settings;
+    }
+
+    /**
      * One row of the pins table: a saved pin, or an empty row for the "Add pin" template
      */
     private function pin_row($pin) {
@@ -347,88 +452,135 @@ class Dotted_Map_WP_Admin {
      * Settings page
      */
     public function settings_page() {
+        $notices = array();
         if (isset($_POST['save_settings'])) {
-            $this->save_settings();
+            $notices = $this->save_settings();
         }
-        
-        $settings = array(
-            'default_width' => get_option('dotted_map_wp_default_width', 800),
-            'default_height' => get_option('dotted_map_wp_default_height', 400),
-            'default_grid' => get_option('dotted_map_wp_default_grid', 'vertical'),
-            'default_shape' => get_option('dotted_map_wp_default_shape', 'circle'),
-            'default_color' => get_option('dotted_map_wp_default_color', '#333333'),
-            'default_background_color' => get_option('dotted_map_wp_default_background_color', '#ffffff'),
-            'default_radius' => get_option('dotted_map_wp_default_radius', 2),
-            'enable_cache' => get_option('dotted_map_wp_enable_cache', true),
-            'cache_duration' => get_option('dotted_map_wp_cache_duration', 3600)
-        );
+
+        $settings = $this->get_settings();
         ?>
         <div class="wrap">
             <h1><?php _e('Dotted Maps Settings', 'dotted-map-wordpress'); ?></h1>
-            
+
+            <?php foreach ($notices as $notice): ?>
+                <div class="notice notice-<?php echo esc_attr($notice['type']); ?>" role="<?php echo $notice['type'] === 'success' ? 'status' : 'alert'; ?>"><p><?php echo esc_html($notice['message']); ?></p></div>
+            <?php endforeach; ?>
+
             <form method="post" action="">
                 <?php wp_nonce_field('dotted_map_settings_nonce', 'dotted_map_settings_nonce'); ?>
-                
+
                 <h2><?php _e('Default Settings', 'dotted-map-wordpress'); ?></h2>
                 <table class="form-table">
                     <tr>
-                        <th scope="row"><?php _e('Default display width (px)', 'dotted-map-wordpress'); ?></th>
-                        <td><input type="number" name="default_width" value="<?php echo esc_attr($settings['default_width']); ?>" min="100" max="2000"></td>
+                        <th scope="row"><label for="default_width"><?php _e('Default display width (px)', 'dotted-map-wordpress'); ?></label></th>
+                        <td><input type="number" id="default_width" name="default_width" value="<?php echo esc_attr($settings['default_width']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
-                        <th scope="row"><?php _e('Default display height (px)', 'dotted-map-wordpress'); ?></th>
-                        <td><input type="number" name="default_height" value="<?php echo esc_attr($settings['default_height']); ?>" min="100" max="2000"></td>
+                        <th scope="row"><label for="default_height"><?php _e('Default display height (px)', 'dotted-map-wordpress'); ?></label></th>
+                        <td><input type="number" id="default_height" name="default_height" value="<?php echo esc_attr($settings['default_height']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
-                        <th scope="row"><?php _e('Default Grid', 'dotted-map-wordpress'); ?></th>
+                        <th scope="row"><label for="default_grid"><?php _e('Default Grid', 'dotted-map-wordpress'); ?></label></th>
                         <td>
-                            <select name="default_grid">
+                            <select id="default_grid" name="default_grid">
                                 <option value="vertical" <?php selected($settings['default_grid'], 'vertical'); ?>><?php _e('Vertical', 'dotted-map-wordpress'); ?></option>
                                 <option value="diagonal" <?php selected($settings['default_grid'], 'diagonal'); ?>><?php _e('Diagonal', 'dotted-map-wordpress'); ?></option>
                             </select>
                         </td>
                     </tr>
                     <tr>
-                        <th scope="row"><?php _e('Default Shape', 'dotted-map-wordpress'); ?></th>
+                        <th scope="row"><label for="default_shape"><?php _e('Default Shape', 'dotted-map-wordpress'); ?></label></th>
                         <td>
-                            <select name="default_shape">
+                            <select id="default_shape" name="default_shape">
                                 <option value="circle" <?php selected($settings['default_shape'], 'circle'); ?>><?php _e('Circle', 'dotted-map-wordpress'); ?></option>
                                 <option value="hexagon" <?php selected($settings['default_shape'], 'hexagon'); ?>><?php _e('Hexagon', 'dotted-map-wordpress'); ?></option>
                             </select>
                         </td>
                     </tr>
+                    <tr>
+                        <th scope="row"><label for="default_color"><?php _e('Default Dot Color', 'dotted-map-wordpress'); ?></label></th>
+                        <td><input type="text" id="default_color" name="default_color" value="<?php echo esc_attr($settings['default_color']); ?>" class="color-picker"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="default_background_color"><?php _e('Default Background Color', 'dotted-map-wordpress'); ?></label></th>
+                        <td><input type="text" id="default_background_color" name="default_background_color" value="<?php echo esc_attr($settings['default_background_color']); ?>" class="color-picker"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="default_radius"><?php _e('Default Dot Radius', 'dotted-map-wordpress'); ?></label></th>
+                        <td><input type="number" id="default_radius" name="default_radius" value="<?php echo esc_attr($settings['default_radius']); ?>" min="0.1" max="10" step="0.1"></td>
+                    </tr>
                 </table>
-                
+
+                <h2><?php _e('Cache', 'dotted-map-wordpress'); ?></h2>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php _e('Enable Cache', 'dotted-map-wordpress'); ?></th>
+                        <td>
+                            <label for="enable_cache">
+                                <input type="checkbox" id="enable_cache" name="enable_cache" value="1" <?php checked((bool) $settings['enable_cache']); ?>>
+                                <?php _e('Cache rendered maps for shortcodes', 'dotted-map-wordpress'); ?>
+                            </label>
+                            <p class="description"><?php _e('The public render endpoint and the All Maps previews always use the cache.', 'dotted-map-wordpress'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="cache_duration"><?php _e('Cache Duration', 'dotted-map-wordpress'); ?></label></th>
+                        <td>
+                            <input type="number" id="cache_duration" name="cache_duration" value="<?php echo esc_attr($settings['cache_duration']); ?>" min="<?php echo esc_attr(self::CACHE_DURATION_MIN); ?>" max="<?php echo esc_attr(self::CACHE_DURATION_MAX); ?>">
+                            <?php _e('seconds', 'dotted-map-wordpress'); ?>
+                        </td>
+                    </tr>
+                </table>
+
                 <p class="submit">
-                    <input type="submit" name="save_settings" class="button-primary" value="<?php _e('Save Settings', 'dotted-map-wordpress'); ?>">
+                    <input type="submit" name="save_settings" class="button-primary" value="<?php esc_attr_e('Save Settings', 'dotted-map-wordpress'); ?>">
                 </p>
             </form>
         </div>
         <?php
     }
-    
+
     /**
      * Save settings
+     *
+     * @return array Notices to show, each array('type' => ..., 'message' => ...).
      */
     private function save_settings() {
-        if (!wp_verify_nonce($_POST['dotted_map_settings_nonce'], 'dotted_map_settings_nonce')) {
-            return;
+        $nonce = isset($_POST['dotted_map_settings_nonce']) ? sanitize_text_field(wp_unslash($_POST['dotted_map_settings_nonce'])) : '';
+
+        if (!current_user_can('manage_options') || !wp_verify_nonce($nonce, 'dotted_map_settings_nonce')) {
+            return array(array(
+                'type' => 'error',
+                'message' => __('Security check failed, so the settings were not saved. Reload the page and try again.', 'dotted-map-wordpress')
+            ));
         }
-        
-        $settings = array(
-            'default_width' => intval($_POST['default_width']),
-            'default_height' => intval($_POST['default_height']),
-            'default_grid' => sanitize_text_field($_POST['default_grid']),
-            'default_shape' => sanitize_text_field($_POST['default_shape'])
-        );
-        
-        foreach ($settings as $key => $value) {
+
+        $input = array();
+        foreach (array_keys(self::setting_fields()) as $key) {
+            if (isset($_POST[$key])) {
+                $input[$key] = sanitize_text_field(wp_unslash($_POST[$key]));
+            }
+        }
+
+        $result = self::sanitize_settings($input, $this->get_settings());
+
+        foreach ($result['values'] as $key => $value) {
             update_option('dotted_map_wp_' . $key, $value);
         }
-        
-        echo '<div class="notice notice-success" role="status"><p>' . __('Settings saved successfully!', 'dotted-map-wordpress') . '</p></div>';
+
+        if (empty($result['errors'])) {
+            return array(array('type' => 'success', 'message' => __('Settings saved successfully!', 'dotted-map-wordpress')));
+        }
+
+        $notices = array();
+        foreach ($result['errors'] as $error) {
+            $notices[] = array('type' => 'error', 'message' => $error);
+        }
+        $notices[] = array('type' => 'warning', 'message' => __('The other settings were saved.', 'dotted-map-wordpress'));
+
+        return $notices;
     }
-    
+
     /**
      * Refuse an admin AJAX request without a valid nonce or the manage_options capability.
      * Returns true when the request may go on.
@@ -577,10 +729,17 @@ class Dotted_Map_WP_Admin {
         if (!$this->check_config($map_data['config'], $pin_errors)) {
             return;
         }
-        
+
+        $old_map = $map_data['id'] > 0 ? $this->database->get_map($map_data['id']) : null;
+
         $result = $this->database->save_map($map_data);
-        
+
         if ($result) {
+            // The old config's cached SVG is stale now
+            if ($old_map) {
+                $this->frontend->clear_map_cache($old_map);
+            }
+
             wp_send_json_success(array('id' => $result));
         } else {
             wp_send_json_error(__('Failed to save map', 'dotted-map-wordpress'));
@@ -596,9 +755,13 @@ class Dotted_Map_WP_Admin {
         }
         
         $map_id = intval($_POST['map_id'] ?? 0);
+        $map = $this->database->get_map($map_id);
         $result = $this->database->delete_map($map_id);
-        
+
         if ($result) {
+            if ($map) {
+                $this->frontend->clear_map_cache($map);
+            }
             wp_send_json_success();
         } else {
             wp_send_json_error(__('Failed to delete map', 'dotted-map-wordpress'));
@@ -643,7 +806,31 @@ class Dotted_Map_WP_Admin {
         if ($svg === false) {
             wp_send_json_error(__('The map could not be rendered. With WP_DEBUG on, the reason is in the PHP error log.', 'dotted-map-wordpress'));
         }
-        
+
         wp_send_json_success(array('svg' => $svg));
+    }
+
+    /**
+     * AJAX: Preview of a saved map for its card on the All Maps page.
+     * One request per card, served from the transient cache.
+     */
+    public function ajax_card_preview() {
+        $nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'dotted_map_nonce')) {
+            wp_send_json_error(__('Security check failed', 'dotted-map-wordpress'), 403);
+        }
+
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(__('You do not have permission to do that.', 'dotted-map-wordpress'), 403);
+        }
+
+        $map_id = isset($_POST['map_id']) ? intval($_POST['map_id']) : 0;
+        $map = $map_id > 0 ? $this->database->get_map($map_id) : null;
+
+        if (!$map) {
+            wp_send_json_error(__('Map not found', 'dotted-map-wordpress'));
+        }
+
+        wp_send_json_success(array('svg' => $this->frontend->get_map_preview_svg($map)));
     }
 }

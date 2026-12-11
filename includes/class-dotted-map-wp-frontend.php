@@ -160,9 +160,7 @@ class Dotted_Map_WP_Frontend {
      * Only a rendered map is cached: after a failure the next view tries again.
      */
     private function get_map_svg($map, $use_cache, &$status = null) {
-        // "v2": since #15 the grid is sized from a dot spacing, not one dot per pixel,
-        // so SVGs cached before then are not served (they expire on their own)
-        $cache_key = 'dotted_map_v2_' . $map['id'] . '_' . md5(serialize($map['config']) . serialize($map['pins']));
+        $cache_key = self::cache_key($map);
         $status = 'ok';
         $lock = null;
         
@@ -235,6 +233,44 @@ class Dotted_Map_WP_Frontend {
     private function render_timeout() {
         $timeout = defined('DOTTED_MAP_WP_RENDER_TIMEOUT') ? (float) DOTTED_MAP_WP_RENDER_TIMEOUT : self::RENDER_TIMEOUT;
         return $timeout > 0 ? $timeout : self::RENDER_TIMEOUT;
+    }
+    
+    /**
+     * Transient key for a map's rendered SVG. Starts with dotted_map_{id}_ so
+     * Dotted_Map_WP_Database::delete_cached_svgs() can clear one map's entries.
+     * "v2": since #15 the grid is sized from a dot spacing, not one dot per pixel,
+     * so SVGs cached before then (dotted_map_{id}_{md5}) are not served.
+     */
+    public static function cache_key($map) {
+        return 'dotted_map_' . intval($map['id']) . '_v2_' . md5(serialize($map['config']) . serialize($map['pins']));
+    }
+    
+    /**
+     * Config and pins of the small preview on the All Maps page
+     */
+    private static function preview_map($map) {
+        $map['config']['width'] = 200;
+        $map['config']['height'] = 120;
+        $map['pins'] = array();
+        return $map;
+    }
+    
+    /**
+     * SVG for a map's card on the All Maps page. Always served from the
+     * transient cache, so opening the page again starts no render.
+     */
+    public function get_map_preview_svg($map) {
+        return $this->get_map_svg(self::preview_map($map), true);
+    }
+    
+    /**
+     * Delete a map's cached SVGs: the exact keys for its config (which also
+     * covers a persistent object cache), then every dotted_map_{id}_* row.
+     */
+    public function clear_map_cache($map) {
+        delete_transient(self::cache_key($map));
+        delete_transient(self::cache_key(self::preview_map($map)));
+        Dotted_Map_WP_Database::delete_cached_svgs(intval($map['id']));
     }
     
     /**
@@ -461,40 +497,46 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
+     * Validate one config value. Returns the error message, or '' when valid.
+     * The Settings page uses the same rules for the default values.
+     */
+    public static function validate_config_value($key, $value) {
+        switch ($key) {
+            case 'width':
+                $valid = is_numeric($value) && $value >= 100 && $value <= 2000;
+                return $valid ? '' : __('Width must be between 100 and 2000 pixels', 'dotted-map-wordpress');
+            case 'height':
+                $valid = is_numeric($value) && $value >= 100 && $value <= 2000;
+                return $valid ? '' : __('Height must be between 100 and 2000 pixels', 'dotted-map-wordpress');
+            case 'grid':
+                return in_array($value, array('vertical', 'diagonal'), true) ? '' : __('Grid must be either "vertical" or "diagonal"', 'dotted-map-wordpress');
+            case 'shape':
+                return in_array($value, array('circle', 'hexagon'), true) ? '' : __('Shape must be either "circle" or "hexagon"', 'dotted-map-wordpress');
+            case 'color':
+                $valid = is_string($value) && preg_match('/^#[0-9a-fA-F]{6}$/', $value);
+                return $valid ? '' : __('Color must be a valid hex color code', 'dotted-map-wordpress');
+            case 'backgroundColor':
+                $valid = is_string($value) && preg_match('/^#[0-9a-fA-F]{6}$/', $value);
+                return $valid ? '' : __('Background color must be a valid hex color code', 'dotted-map-wordpress');
+            case 'radius':
+                $valid = is_numeric($value) && $value >= 0.1 && $value <= 10;
+                return $valid ? '' : __('Radius must be between 0.1 and 10', 'dotted-map-wordpress');
+        }
+        return '';
+    }
+    
+    /**
      * Validate configuration
      */
     public function validate_config($config) {
         $errors = array();
         
-        // Validate required fields
-        if (!isset($config['width']) || $config['width'] < 100 || $config['width'] > 2000) {
-            $errors[] = __('Width must be between 100 and 2000 pixels', 'dotted-map-wordpress');
-        }
-        
-        if (!isset($config['height']) || $config['height'] < 100 || $config['height'] > 2000) {
-            $errors[] = __('Height must be between 100 and 2000 pixels', 'dotted-map-wordpress');
-        }
-        
-        if (!isset($config['grid']) || !in_array($config['grid'], array('vertical', 'diagonal'))) {
-            $errors[] = __('Grid must be either "vertical" or "diagonal"', 'dotted-map-wordpress');
-        }
-        
-        if (!isset($config['shape']) || !in_array($config['shape'], array('circle', 'hexagon'))) {
-            $errors[] = __('Shape must be either "circle" or "hexagon"', 'dotted-map-wordpress');
-        }
-        
-        // Validate colors
-        if (!isset($config['color']) || !preg_match('/^#[0-9a-fA-F]{6}$/', $config['color'])) {
-            $errors[] = __('Color must be a valid hex color code', 'dotted-map-wordpress');
-        }
-        
-        if (!isset($config['backgroundColor']) || !preg_match('/^#[0-9a-fA-F]{6}$/', $config['backgroundColor'])) {
-            $errors[] = __('Background color must be a valid hex color code', 'dotted-map-wordpress');
-        }
-        
-        // Validate radius
-        if (!isset($config['radius']) || $config['radius'] < 0.1 || $config['radius'] > 10) {
-            $errors[] = __('Radius must be between 0.1 and 10', 'dotted-map-wordpress');
+        // Validate required fields, colours and radius
+        foreach (array('width', 'height', 'grid', 'shape', 'color', 'backgroundColor', 'radius') as $key) {
+            $error = self::validate_config_value($key, isset($config[$key]) ? $config[$key] : null);
+            if ($error !== '') {
+                $errors[] = $error;
+            }
         }
         
         // Validate countries: alpha-2 codes, or the library's own ids, which maps saved before took

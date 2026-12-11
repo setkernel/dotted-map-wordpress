@@ -27,9 +27,11 @@ No deploy. Nothing in this repo publishes the plugin; sites install it by copyin
 into `wp-content/plugins/`. No Infisical project.
 
 ## Layout
-- `dotted-map-wordpress.php`: plugin header, constants, activation (creates the table and a default world map).
-- `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table and options), `-admin`
-  (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache), `class-dotted-map-wp.php` (core helpers).
+- `dotted-map-wordpress.php`: plugin header, constants and the one main class: requirements notice, action links,
+  activation (the table and a default world map, on every site when network-activated), the schema upgrade check, deactivation.
+- `uninstall.php`: drops the table, options and cached SVGs on every site.
+- `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table, options, schema version `DB_VERSION`), `-admin`
+  (admin menu, settings, admin AJAX), `-frontend` (shortcode, rendering, cache).
 - `assets/css/`, `assets/js/`: admin and frontend styles and scripts.
 - `assets/js/generate-map.js`: Node CLI the PHP side runs for server-side SVG rendering.
 - `test/`: `node:test` tests for `generate-map.js`. `tests/`: plain PHP scripts, no WordPress needed. There is no WordPress test harness yet.
@@ -49,7 +51,7 @@ into `wp-content/plugins/`. No Infisical project.
 - Country codes: the admin takes ISO-3166 alpha-2 codes (`US`); `@setkernel/dotted-map-next` keys
   countries by alpha-3 ids (`USA`). `assets/js/country-codes.json` maps one to the other, holds only
   countries the library has, and is read by both `generate-map.js` and `validate_config`.
-- Rendered SVG is cached in transients keyed on the map config and pins (`dotted_map_v2_…`; bump the
+- Rendered SVG is cached in transients keyed on the map config and pins (`Dotted_Map_WP_Frontend::cache_key()`, `dotted_map_{id}_v2_…`; bump the
   version when a change makes old cached SVGs wrong). Clear transients when testing rendering changes;
   `cache="false"` skips the cache only for users who can `manage_options`.
 - `dotted_map_render` is registered for logged-out users too (`wp_ajax_nopriv_`), so treat its input as public.

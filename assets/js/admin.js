@@ -136,7 +136,7 @@ jQuery(document).ready(function($) {
                 showNotice(dottedMapAdmin.strings.error, 'error');
             },
             complete: function() {
-                $submitButton.prop('disabled', false).val($submitButton.data('original-value') || 'Save Map');
+                $submitButton.prop('disabled', false).val($submitButton.data('original-value') || dottedMapAdmin.strings.save_map);
             }
         });
     }
@@ -206,7 +206,7 @@ jQuery(document).ready(function($) {
                     $('.dotted-map-card').has('[data-id="' + mapId + '"]').fadeOut(300, function() {
                         $(this).remove();
                     });
-                    showNotice('Map deleted successfully', 'success');
+                    showNotice(dottedMapAdmin.strings.deleted, 'success');
                 } else {
                     showNotice(response.data || dottedMapAdmin.strings.error, 'error');
                 }
@@ -241,7 +241,7 @@ jQuery(document).ready(function($) {
         requiredFields.forEach(function(fieldName) {
             var $field = $('#' + fieldName);
             if (!$field.val().trim()) {
-                addFieldError($field, 'This field is required');
+                addFieldError($field, dottedMapAdmin.strings.required);
                 isValid = false;
             }
         });
@@ -259,7 +259,9 @@ jQuery(document).ready(function($) {
             var constraints = numericFields[fieldName];
             
             if (isNaN(value) || value < constraints.min || value > constraints.max) {
-                addFieldError($field, 'Value must be between ' + constraints.min + ' and ' + constraints.max);
+                addFieldError($field, dottedMapAdmin.strings.out_of_range
+                    .replace('%1$s', constraints.min)
+                    .replace('%2$s', constraints.max));
                 isValid = false;
             }
         });
@@ -270,7 +272,7 @@ jQuery(document).ready(function($) {
             var $field = $('#' + fieldName);
             var value = $field.val();
             if (!/^#[0-9A-Fa-f]{6}$/.test(value)) {
-                addFieldError($field, 'Please enter a valid hex color code');
+                addFieldError($field, dottedMapAdmin.strings.invalid_color);
                 isValid = false;
             }
         });
@@ -279,8 +281,8 @@ jQuery(document).ready(function($) {
         $('#dotted-map-pins-rows .dotted-map-pin-row').each(function() {
             var $row = $(this);
             var checks = [
-                ['.pin-lat', -90, 90, 'Latitude must be between -90 and 90'],
-                ['.pin-lng', -180, 180, 'Longitude must be between -180 and 180']
+                ['.pin-lat', -90, 90, dottedMapAdmin.strings.invalid_latitude],
+                ['.pin-lng', -180, 180, dottedMapAdmin.strings.invalid_longitude]
             ];
             checks.forEach(function(check) {
                 var $field = $row.find(check[0]);
@@ -295,16 +297,16 @@ jQuery(document).ready(function($) {
             var $url = $row.find('.pin-url');
             var url = $url.val().trim();
             if (url && !isHttpUrl(url)) {
-                addFieldError($url, 'Enter a full http:// or https:// address');
+                addFieldError($url, dottedMapAdmin.strings.invalid_url);
                 isValid = false;
             } else if (url && !$row.find('.pin-label').val().trim()) {
-                addFieldError($row.find('.pin-label'), 'A pin with a link needs a label');
+                addFieldError($row.find('.pin-label'), dottedMapAdmin.strings.pin_label_required);
                 isValid = false;
             }
 
             var $color = $row.find('.pin-color');
             if ($color.val().trim() && !/^#[0-9A-Fa-f]{6}$/.test($color.val().trim())) {
-                addFieldError($color, 'Please enter a valid hex color code');
+                addFieldError($color, dottedMapAdmin.strings.invalid_color);
                 isValid = false;
             }
         });
@@ -386,66 +388,34 @@ jQuery(document).ready(function($) {
         });
     }
     
-    // Load map preview
+    // Load map preview: one request per card, served from the server's cache
     function loadMapPreview(mapId, $container) {
         $container.addClass('dotted-map-loading');
-        
+
         $.ajax({
             url: dottedMapAdmin.ajax_url,
             type: 'POST',
             data: {
-                action: 'dotted_map_get',
+                action: 'dotted_map_card_preview',
                 nonce: dottedMapAdmin.nonce,
                 map_id: mapId
             },
             success: function(response) {
-                if (response.success && response.data) {
-                    // Generate a smaller preview
-                    var config = response.data.config;
-                    config.width = 200;
-                    config.height = 120;
-                    
-                    $.ajax({
-                        url: dottedMapAdmin.ajax_url,
-                        type: 'POST',
-                        data: {
-                            action: 'dotted_map_preview',
-                            nonce: dottedMapAdmin.nonce,
-                            width: config.width,
-                            height: config.height,
-                            grid: config.grid,
-                            shape: config.shape,
-                            color: config.color,
-                            backgroundColor: config.backgroundColor,
-                            radius: config.radius,
-                            countries: config.countries ? config.countries.join(', ') : ''
-                        },
-                        success: function(previewResponse) {
-                            if (previewResponse.success) {
-                                $container.html(previewResponse.data.svg);
-                            } else {
-                                $container.html('<p>Preview unavailable</p>');
-                            }
-                        },
-                        error: function() {
-                            $container.html('<p>Preview unavailable</p>');
-                        },
-                        complete: function() {
-                            $container.removeClass('dotted-map-loading');
-                        }
-                    });
+                if (response.success && response.data && response.data.svg) {
+                    $container.html(response.data.svg);
                 } else {
-                    $container.html('<p>Preview unavailable</p>');
-                    $container.removeClass('dotted-map-loading');
+                    $container.html($('<p>').text(dottedMapAdmin.strings.preview_unavailable));
                 }
             },
             error: function() {
-                $container.html('<p>Preview unavailable</p>');
+                $container.html($('<p>').text(dottedMapAdmin.strings.preview_unavailable));
+            },
+            complete: function() {
                 $container.removeClass('dotted-map-loading');
             }
         });
     }
-    
+
     // Store original button value
     $('#save_map').data('original-value', $('#save_map').val());
     
