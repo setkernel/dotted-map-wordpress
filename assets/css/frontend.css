@@ -271,6 +271,20 @@
     outline-offset: 2px;
 }
 
+/* Server-rendered pins: scale about the pin itself, and ring the hit area on
+   hover and keyboard focus (SVG outlines are not drawn in every browser) */
+.dotted-map-pin {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.dotted-map-pin:hover circle,
+.dotted-map-pin:focus circle {
+    stroke: #0073aa;
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+}
+
 /* Reduced motion support */
 @media (prefers-reduced-motion: reduce) {
     .dotted-map-container,

@@ -15,6 +15,22 @@ class Dotted_Map_WP_Frontend {
     private $database;
     
     /**
+     * Seconds generate-map.js may run before it is stopped; define
+     * DOTTED_MAP_WP_RENDER_TIMEOUT in wp-config.php to change it
+     */
+    const RENDER_TIMEOUT = 30;
+
+    /**
+     * Whether a shortcode rendered on this page, so its assets are enqueued
+     */
+    private $shortcode_rendered = false;
+
+    /**
+     * Counter for unique element ids when a page shows several maps
+     */
+    private static $instance_count = 0;
+
+    /**
      * Constructor
      */
     public function __construct() {
@@ -27,37 +43,64 @@ class Dotted_Map_WP_Frontend {
      */
     private function init_hooks() {
         add_action('wp_enqueue_scripts', array($this, 'enqueue_frontend_scripts'));
+        // Before wp_print_footer_scripts (priority 20), for shortcodes outside the post content
+        add_action('wp_footer', array($this, 'enqueue_rendered_assets'), 5);
         add_shortcode('dotted-map', array($this, 'render_shortcode'));
         add_action('wp_ajax_dotted_map_render', array($this, 'ajax_render_map'));
         add_action('wp_ajax_nopriv_dotted_map_render', array($this, 'ajax_render_map'));
     }
     
     /**
-     * Enqueue frontend scripts and styles
+     * Enqueue frontend scripts and styles in the head when the post uses the shortcode
      */
     public function enqueue_frontend_scripts() {
-        // Only enqueue if shortcode is used on the page
         if ($this->has_shortcode()) {
-            wp_enqueue_style(
-                'dotted-map-frontend',
-                DOTTED_MAP_WP_PLUGIN_URL . 'assets/css/frontend.css',
-                array(),
-                DOTTED_MAP_WP_VERSION
-            );
-            
-            wp_enqueue_script(
-                'dotted-map-frontend',
-                DOTTED_MAP_WP_PLUGIN_URL . 'assets/js/frontend.js',
-                array('jquery'),
-                DOTTED_MAP_WP_VERSION,
-                true
-            );
-            
-            wp_localize_script('dotted-map-frontend', 'dottedMapFrontend', array(
-                'ajax_url' => admin_url('admin-ajax.php'),
-                'nonce' => wp_create_nonce('dotted_map_frontend_nonce')
-            ));
+            $this->enqueue_assets();
         }
+    }
+
+    /**
+     * Enqueue the assets in the footer when a shortcode rendered outside the
+     * post content (a widget, a template, do_shortcode in a theme)
+     */
+    public function enqueue_rendered_assets() {
+        if ($this->shortcode_rendered) {
+            $this->enqueue_assets();
+        }
+    }
+
+    /**
+     * Enqueue frontend scripts and styles (once)
+     */
+    private function enqueue_assets() {
+        if (wp_script_is('dotted-map-frontend', 'enqueued')) {
+            return;
+        }
+
+        wp_enqueue_style(
+            'dotted-map-frontend',
+            DOTTED_MAP_WP_PLUGIN_URL . 'assets/css/frontend.css',
+            array(),
+            DOTTED_MAP_WP_VERSION
+        );
+
+        wp_enqueue_script(
+            'dotted-map-frontend',
+            DOTTED_MAP_WP_PLUGIN_URL . 'assets/js/frontend.js',
+            array('jquery'),
+            DOTTED_MAP_WP_VERSION,
+            true
+        );
+
+        wp_localize_script('dotted-map-frontend', 'dottedMapFrontend', array(
+            'ajax_url' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce('dotted_map_frontend_nonce'),
+            'strings' => array(
+                'error' => __('Map unavailable', 'dotted-map-wordpress'),
+                'close' => __('Close', 'dotted-map-wordpress'),
+                'reset' => __('Reset view', 'dotted-map-wordpress')
+            )
+        ));
     }
     
     /**
@@ -103,40 +146,95 @@ class Dotted_Map_WP_Frontend {
         // write it, so only honour it for admins checking a change
         $skip_cache = $atts['cache'] === 'false' && current_user_can('manage_options');
         $use_cache = !$skip_cache && get_option('dotted_map_wp_enable_cache', true);
-        $svg = $this->get_map_svg($map, $use_cache);
+        $svg = $this->get_map_svg($map, $use_cache, $status);
         
-        return $this->wrap_svg($svg, $map, $atts);
+        $this->shortcode_rendered = true;
+
+        return $this->wrap_svg($svg, $map, $atts, $status);
     }
     
     /**
      * Get the map SVG, from the transient cache when $use_cache is true.
-     * A failed render is never cached: it returns the failure placeholder,
-     * and the next view tries again.
+     * $status is set to 'ok', 'failed' (the failure placeholder) or 'pending'
+     * (the "Loading map..." placeholder: another request is rendering this map).
+     * Only a rendered map is cached: after a failure the next view tries again.
      */
-    private function get_map_svg($map, $use_cache) {
+    private function get_map_svg($map, $use_cache, &$status = null) {
         // "v2": since #15 the grid is sized from a dot spacing, not one dot per pixel,
         // so SVGs cached before then are not served (they expire on their own)
         $cache_key = 'dotted_map_v2_' . $map['id'] . '_' . md5(serialize($map['config']) . serialize($map['pins']));
+        $status = 'ok';
+        $lock = null;
         
         if ($use_cache) {
             $cached_svg = get_transient($cache_key);
             if ($cached_svg !== false) {
                 return $cached_svg;
             }
+
+            // On a cold cache only one request renders; the others get a placeholder
+            // that is not cached, rather than each starting a multi-second render
+            $lock = $this->acquire_render_lock($cache_key);
+            if ($lock === false) {
+                $status = 'pending';
+                return $this->generate_svg_placeholder($map['config'], $map['pins']);
+            }
         }
         
-        $svg = $this->generate_map_svg($map['config'], $map['pins']);
-        
-        if ($svg === false) {
-            return $this->generate_svg_placeholder($map['config'], $map['pins'], __('Map unavailable', 'dotted-map-wordpress'));
+        try {
+            $svg = $this->generate_map_svg($map['config'], $map['pins']);
+
+            if ($svg === false) {
+                $status = 'failed';
+                return $this->generate_svg_placeholder($map['config'], $map['pins'], __('Map unavailable', 'dotted-map-wordpress'));
+            }
+
+            if ($use_cache) {
+                $cache_duration = get_option('dotted_map_wp_cache_duration', 3600);
+                set_transient($cache_key, $svg, $cache_duration);
+            }
+
+            return $svg;
+        } finally {
+            $this->release_render_lock($lock);
         }
-        
-        if ($use_cache) {
-            $cache_duration = get_option('dotted_map_wp_cache_duration', 3600);
-            set_transient($cache_key, $svg, $cache_duration);
+    }
+
+    /**
+     * Take the render lock for a cache key without waiting. Returns the open lock
+     * file, null when locking is not possible here (render without a lock), or
+     * false when another request holds it. The lock is an flock() on a file in the
+     * temp directory, so the OS releases it if the request dies mid-render; it is
+     * per server, so a site on N web servers renders a cold map at most N times.
+     */
+    private function acquire_render_lock($cache_key) {
+        $file = @fopen(rtrim(sys_get_temp_dir(), '/\\') . '/dotted_map_render_' . md5($cache_key) . '.lock', 'c');
+        if ($file === false) {
+            return null;
         }
-        
-        return $svg;
+        if (!flock($file, LOCK_EX | LOCK_NB)) {
+            fclose($file);
+            return false;
+        }
+        return $file;
+    }
+
+    /**
+     * Release a lock from acquire_render_lock
+     */
+    private function release_render_lock($lock) {
+        if (is_resource($lock)) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Seconds a render may take before generate-map.js is stopped
+     */
+    private function render_timeout() {
+        $timeout = defined('DOTTED_MAP_WP_RENDER_TIMEOUT') ? (float) DOTTED_MAP_WP_RENDER_TIMEOUT : self::RENDER_TIMEOUT;
+        return $timeout > 0 ? $timeout : self::RENDER_TIMEOUT;
     }
     
     /**
@@ -151,35 +249,63 @@ class Dotted_Map_WP_Frontend {
         
         $node_script = DOTTED_MAP_WP_PLUGIN_DIR . 'assets/js/generate-map.js';
         $input_file = tempnam(sys_get_temp_dir(), 'dotted_map_');
+        $output_file = tempnam(sys_get_temp_dir(), 'dotted_map_out_');
         $error_file = tempnam(sys_get_temp_dir(), 'dotted_map_err_');
-        if ($input_file === false || $error_file === false) {
+        if ($input_file === false || $output_file === false || $error_file === false) {
             $this->log_render_error('could not create temporary files in ' . sys_get_temp_dir());
+            foreach (array($input_file, $output_file, $error_file) as $file) {
+                if ($file !== false) {
+                    @unlink($file);
+                }
+            }
             return false;
         }
         file_put_contents($input_file, json_encode(array('config' => $config, 'pins' => $pins)));
         
-        // stderr goes to a file, so a chatty stderr cannot block on a full pipe
-        // while this process waits for stdout
-        $command = 'node ' . escapeshellarg($node_script) . ' ' . escapeshellarg($input_file);
+        // An argument list runs node without a shell, so the timeout stops node itself.
+        // stdout and stderr go to files: nothing can block on a full pipe, and this
+        // process only has to wait for node to exit or the timeout to pass
+        $command = array('node', $node_script, $input_file);
         $descriptors = array(
             0 => array('pipe', 'r'),
-            1 => array('pipe', 'w'),
+            1 => array('file', $output_file, 'w'),
             2 => array('file', $error_file, 'w'),
         );
         $process = @proc_open($command, $descriptors, $pipes);
         
-        $svg = '';
         $status = -1;
+        $timed_out = false;
+        $timeout = $this->render_timeout();
         if (is_resource($process)) {
             fclose($pipes[0]);
-            $svg = stream_get_contents($pipes[1]);
-            fclose($pipes[1]);
-            $status = proc_close($process);
+            $deadline = microtime(true) + $timeout;
+            while (true) {
+                $process_status = proc_get_status($process);
+                if (!$process_status['running']) {
+                    // Only this first call after the exit reports the exit code
+                    $status = $process_status['exitcode'];
+                    break;
+                }
+                if (microtime(true) >= $deadline) {
+                    $timed_out = true;
+                    proc_terminate($process, 9);
+                    break;
+                }
+                usleep(20000);
+            }
+            proc_close($process);
         }
+        $svg = (string) @file_get_contents($output_file);
         $stderr = (string) @file_get_contents($error_file);
         @unlink($input_file);
+        @unlink($output_file);
         @unlink($error_file);
         
+        if ($timed_out) {
+            $this->log_render_error(sprintf('generate-map.js timed out after %s seconds and was stopped: %s', $timeout, trim($stderr)));
+            return false;
+        }
+
         if ($status !== 0 || strpos(ltrim((string) $svg), '<svg') !== 0) {
             $this->log_render_error(sprintf('generate-map.js exited with status %d: %s', $status, trim($stderr)));
             return false;
@@ -193,7 +319,7 @@ class Dotted_Map_WP_Frontend {
      */
     private function can_start_processes() {
         $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
-        foreach (array('proc_open', 'proc_close') as $function) {
+        foreach (array('proc_open', 'proc_close', 'proc_get_status', 'proc_terminate') as $function) {
             if (!function_exists($function) || in_array($function, $disabled, true)) {
                 return false;
             }
@@ -232,17 +358,63 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
-     * Wrap SVG in container
+     * Wrap SVG in container. A failed or pending render sits in a status live
+     * region, and pending tells frontend.js to fetch the map once it is rendered.
      */
-    private function wrap_svg($svg, $map, $atts) {
+    private function wrap_svg($svg, $map, $atts, $status = 'ok') {
         $class = !empty($atts['class']) ? ' ' . esc_attr($atts['class']) : '';
-        $map_id = $map['id'];
+        $map_id = intval($map['id']);
+        $extra = '';
+        if ($status !== 'ok') {
+            $extra .= ' role="status"';
+        }
+        if ($status === 'pending') {
+            $extra .= ' data-pending="true"';
+        }
         
-        $html = "<div class=\"dotted-map-container{$class}\" data-map-id=\"{$map_id}\">";
-        $html .= $svg;
+        $html = "<div class=\"dotted-map-container{$class}\" data-map-id=\"{$map_id}\"{$extra}>";
+        $html .= $this->label_svg($svg, $map, $status);
         $html .= "</div>";
         
         return $html;
+    }
+
+    /**
+     * Give the map SVG an accessible name and description from the map's name and
+     * description: role, aria-label, <title> and <desc>. Done when the page is
+     * built, not in the cached SVG, so renaming a map needs no new render.
+     * A map with linked pins is a group, as role="img" would hide its links.
+     */
+    private function label_svg($svg, $map, $status = 'ok') {
+        $name = trim((string) ($map['name'] ?? ''));
+        if ($name === '') {
+            $name = __('Map', 'dotted-map-wordpress');
+        }
+        $description = trim((string) ($map['description'] ?? ''));
+
+        $label = $name;
+        if ($status === 'failed') {
+            $label = sprintf(__('%s: Map unavailable', 'dotted-map-wordpress'), $name);
+        } elseif ($status === 'pending') {
+            $label = sprintf(__('%s: Loading map...', 'dotted-map-wordpress'), $name);
+        }
+
+        $role = $status === 'ok' && preg_match('/<a\b[^>]*\bclass="dotted-map-pin"/', $svg) ? 'group' : 'img';
+        $attributes = ' role="' . $role . '" aria-label="' . esc_attr($label) . '"';
+        $children = '<title>' . esc_html($label) . '</title>';
+        if ($description !== '' && $status === 'ok') {
+            self::$instance_count++;
+            // uniqid(): a map fetched by AJAX joins a page whose counter it cannot see
+            $desc_id = 'dotted-map-' . intval($map['id']) . '-desc-' . self::$instance_count . '-' . uniqid();
+            $attributes .= ' aria-describedby="' . $desc_id . '"';
+            $children .= '<desc id="' . $desc_id . '">' . esc_html($description) . '</desc>';
+        }
+
+        $labelled = preg_replace_callback('/^(\s*<svg\b[^>]*?)(\/?)>/', function ($match) use ($attributes, $children) {
+            return $match[1] . $attributes . '>' . $children . ($match[2] === '/' ? '</svg>' : '');
+        }, $svg, 1);
+
+        return $labelled === null ? $svg : $labelled;
     }
     
     /**
@@ -265,9 +437,14 @@ class Dotted_Map_WP_Frontend {
         
         // This endpoint is public (nopriv) and a render costs seconds of CPU, so
         // always serve it from the cache, even when caching is turned off in settings
-        $svg = $this->get_map_svg($map, true);
-        
-        wp_send_json_success(array('svg' => $svg));
+        $svg = $this->get_map_svg($map, true, $status);
+
+        // pending: another request is rendering this map; frontend.js asks again later
+        wp_send_json_success(array(
+            'svg' => $this->label_svg($svg, $map, $status),
+            'status' => $status,
+            'pending' => $status === 'pending'
+        ));
     }
     
     /**
