@@ -20,7 +20,7 @@ Prerequisites: Node.js 24 and the PHP CLI (`php`) on PATH.
 # lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
 # build:    none (plain PHP, CSS and JS, no compile step; `npm run build` is a no-op)
 ```
-There is no CI in this repo, so run `npm run lint && npm test` yourself before you commit.
+CI (`.github/workflows/ci.yml`, the hq caller) runs `npm ci && npm run lint && npm test`; run the same before you commit.
 
 ## Deploy
 No deploy. Nothing in this repo publishes the plugin; sites install it by copying the folder
@@ -35,18 +35,27 @@ into `wp-content/plugins/`. No Infisical project.
 - `test/`: `node:test` tests for `generate-map.js`. `tests/`: plain PHP scripts, no WordPress needed. There is no WordPress test harness yet.
 
 ## Traps and don't-touch
-- Server-side rendering shells out: `Dotted_Map_WP_Frontend` calls `shell_exec('node …')` on
-  `assets/js/generate-map.js` with a temp JSON file. If Node or `node_modules` is missing it
-  silently falls back to a "Loading map..." placeholder SVG, so a broken render can look like a slow one.
-- `generate-map.js` writes its errors to stderr, which `shell_exec` drops, so every server-side
-  render failure also turns into that silent placeholder.
+- Server-side rendering starts a process: `Dotted_Map_WP_Frontend::generate_map_svg` runs
+  `node assets/js/generate-map.js <temp JSON file>` with `proc_open`. It returns false when Node,
+  `node_modules` or `proc_open` is missing or the script exits non-zero, and logs the exit status and
+  stderr to `error_log` when `WP_DEBUG` is on. A failed render is never cached; the page shows a
+  "Map unavailable" placeholder and the next view tries again.
 - `generate-map.js` must keep printing only the SVG to stdout; anything else ends up in the page.
-  It re-validates the map config and country codes it gets for the same reason; pin `svgOptions` and `data` are passed through unchecked.
-- Country codes: the plugin validates ISO-3166 alpha-2 codes (`US`), but `@setkernel/dotted-map-next`
-  expects alpha-3 (`USA`). Country-filtered maps fail server-side (`Invalid country codes: US`) and fall back to the placeholder.
-- Rendered SVG is cached in transients keyed on the map config and pins. Clear transients (or
-  use `cache="false"`) when testing rendering changes.
+  It re-validates the map config and country codes it gets for the same reason; pin `svgOptions` and `data` are passed through unchecked
+  (except that a pin `radius` is scaled from pixels to grid units like the dots).
+- Map width, height and dot radius are display pixels, not the library's dot grid: `generate-map.js`
+  picks a dot spacing (constants at its top) and passes the grid size to the library. Passing pixels
+  straight through makes one dot per pixel (a 5.5 MB SVG for the default map, #15).
+- Country codes: the admin takes ISO-3166 alpha-2 codes (`US`); `@setkernel/dotted-map-next` keys
+  countries by alpha-3 ids (`USA`). `assets/js/country-codes.json` maps one to the other, holds only
+  countries the library has, and is read by both `generate-map.js` and `validate_config`.
+- Rendered SVG is cached in transients keyed on the map config and pins (`dotted_map_v2_…`; bump the
+  version when a change makes old cached SVGs wrong). Clear transients when testing rendering changes;
+  `cache="false"` skips the cache only for users who can `manage_options`.
 - `dotted_map_render` is registered for logged-out users too (`wp_ajax_nopriv_`), so treat its input as public.
-  A render costs seconds of CPU, so that endpoint always serves from the transient cache, even with caching off.
+  It stays because `window.DottedMapWordPress.reloadMap` in `frontend.js` calls it; the shortcode prints
+  the SVG inline and does not. It checks a logged-out nonce, so on full-page-cached sites an old page's
+  `reloadMap` can fail the check. A render costs seconds of CPU, so that endpoint always serves from the
+  transient cache, even with caching off.
   Treat admin UI input and shortcode attributes as hostile too: sanitize on input, escape on output.
 - Agents must not edit `.github/workflows/`; put any proposed workflow YAML in the PR description instead.

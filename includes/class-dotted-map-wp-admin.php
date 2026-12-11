@@ -216,11 +216,11 @@ class Dotted_Map_WP_Admin {
                             <table class="dotted-map-settings">
                                 <tr>
                                     <td>
-                                        <label for="map_width"><?php _e('Width', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_width"><?php _e('Display width (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_width" name="map_width" value="<?php echo esc_attr($map['config']['width']); ?>" min="100" max="2000">
                                     </td>
                                     <td>
-                                        <label for="map_height"><?php _e('Height', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_height"><?php _e('Display height (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_height" name="map_height" value="<?php echo esc_attr($map['config']['height']); ?>" min="100" max="2000">
                                     </td>
                                 </tr>
@@ -255,11 +255,11 @@ class Dotted_Map_WP_Admin {
                                 
                                 <tr>
                                     <td>
-                                        <label for="map_radius"><?php _e('Dot Radius', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_radius"><?php _e('Dot radius (px)', 'dotted-map-wordpress'); ?></label>
                                         <input type="number" id="map_radius" name="map_radius" value="<?php echo esc_attr($map['config']['radius']); ?>" min="1" max="10" step="0.1">
                                     </td>
                                     <td>
-                                        <label for="map_countries"><?php _e('Countries (comma separated)', 'dotted-map-wordpress'); ?></label>
+                                        <label for="map_countries"><?php _e('Countries (two-letter ISO codes, comma separated)', 'dotted-map-wordpress'); ?></label>
                                         <input type="text" id="map_countries" name="map_countries" value="<?php echo is_array($map['config']['countries']) ? esc_attr(implode(', ', $map['config']['countries'])) : ''; ?>" placeholder="US, CA, MX">
                                     </td>
                                 </tr>
@@ -314,11 +314,11 @@ class Dotted_Map_WP_Admin {
                 <h2><?php _e('Default Settings', 'dotted-map-wordpress'); ?></h2>
                 <table class="form-table">
                     <tr>
-                        <th scope="row"><?php _e('Default Width', 'dotted-map-wordpress'); ?></th>
+                        <th scope="row"><?php _e('Default display width (px)', 'dotted-map-wordpress'); ?></th>
                         <td><input type="number" name="default_width" value="<?php echo esc_attr($settings['default_width']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
-                        <th scope="row"><?php _e('Default Height', 'dotted-map-wordpress'); ?></th>
+                        <th scope="row"><?php _e('Default display height (px)', 'dotted-map-wordpress'); ?></th>
                         <td><input type="number" name="default_height" value="<?php echo esc_attr($settings['default_height']); ?>" min="100" max="2000"></td>
                     </tr>
                     <tr>
@@ -498,6 +498,10 @@ class Dotted_Map_WP_Admin {
         }
         
         $svg = dotted_map_wordpress()->frontend->generate_map_svg($config, array());
+        
+        if ($svg === false) {
+            wp_send_json_error(__('The map could not be rendered. With WP_DEBUG on, the reason is in the PHP error log.', 'dotted-map-wordpress'));
+        }
         
         wp_send_json_success(array('svg' => $svg));
     }

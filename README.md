@@ -39,12 +39,14 @@ This enables server-side SVG generation for faster loading times.
 2. Configure your map settings:
    - **Name**: Give your map a descriptive name
    - **Description**: Optional description for reference
-   - **Dimensions**: Set width and height (100-2000px)
+   - **Display width and height**: The size the map is shown at, in pixels (100-2000).
+     The SVG gets this `width` and `height`, and shrinks to fit narrower containers,
+     keeping its aspect ratio
    - **Grid**: Choose vertical or diagonal dot pattern
    - **Shape**: Select circle or hexagon dots
    - **Colors**: Pick dot and background colors
-   - **Radius**: Adjust dot size (0.1-10)
-   - **Countries**: Specify countries to display (comma-separated)
+   - **Dot radius**: Dot size in pixels (0.1-10)
+   - **Countries**: Two-letter ISO 3166-1 alpha-2 codes to display (comma-separated)
 3. Click **Preview Map** to see your creation
 4. Save the map
 
@@ -59,10 +61,11 @@ Use the shortcode to embed maps in posts, pages, or widgets:
 #### Shortcode Parameters
 
 - `id` (required): Map ID from the admin
-- `width`: Override map width
-- `height`: Override map height
+- `width`: Override the display width in pixels
+- `height`: Override the display height in pixels
 - `class`: Add custom CSS classes
-- `cache`: Enable/disable caching (default: true)
+- `cache`: `cache="false"` skips the cache, but only for users who can manage options
+  (administrators checking a change); everyone else still gets the cached map
 
 Examples:
 ```
@@ -73,7 +76,11 @@ Examples:
 
 ### Supported Countries
 
-The plugin supports all countries with ISO-3166-1 codes. Examples:
+Use ISO 3166-1 alpha-2 codes. The plugin turns them into the alpha-3 ids
+`@setkernel/dotted-map-next` uses (`US` becomes `USA`); the table is
+`assets/js/country-codes.json`, and it lists only countries the library has a
+shape for (no small islands or city states such as `HK` or `SG`). Maps saved
+with the library's alpha-3 ids (`USA`) still work. Examples:
 - `US` - United States
 - `CA` - Canada
 - `GB` - United Kingdom
@@ -104,7 +111,17 @@ Configure default values for new maps in **Dotted Maps > Settings**:
 The plugin includes built-in caching for better performance:
 - SVG output is cached using WordPress transients
 - Cache duration is configurable (default: 1 hour)
-- Cache can be disabled per shortcode
+- `cache="false"` on a shortcode skips the cache for administrators only
+- A failed render is never cached: the page shows "Map unavailable" and the next view tries again
+
+### How dots are sized
+
+Width, height and dot radius are pixels. The dot radius is a dot's outer
+radius: a circle's radius, or the distance from a hexagon's centre to its tips.
+The plugin turns them into the library's dot grid with a dot spacing: the
+larger of 4 px, 2.5 times the dot radius (so dots of either shape never touch),
+and whatever spacing keeps the map at or under 10,000 grid cells. The default 800 × 400 world map with 2 px dots is a
+141 × 71 grid of about 3,600 dots, a 185 KB SVG.
 
 ## Technical Details
 
@@ -217,8 +234,11 @@ The plugin follows WordPress security best practices:
 
 ### Common Issues
 
-**Map not displaying:**
+**Map not displaying, or "Map unavailable":**
 - Check that the map ID exists
+- Server-side rendering needs Node.js and `npm ci` in the plugin folder, and `proc_open`
+  allowed in PHP. With `WP_DEBUG` on, a failed render logs `generate-map.js`'s exit
+  status and error output to the PHP error log
 - Verify shortcode syntax
 - Check browser console for JavaScript errors
 
