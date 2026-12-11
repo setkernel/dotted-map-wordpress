@@ -189,6 +189,87 @@ if (strpos($html, '<script>') !== false) {
     $failures[] = 'edit form printed a stored country code raw';
 }
 
+// 6. Pins from the edit form are saved and passed to the preview render (#19)
+class Pin_Recording_Frontend extends Dotted_Map_WP_Frontend {
+    public $renders = 0;
+    public $pins = null;
+    public function generate_map_svg($config, $pins = array()) {
+        $this->renders++;
+        $this->pins = $pins;
+        return '<svg></svg>';
+    }
+}
+$frontend = (new ReflectionClass('Pin_Recording_Frontend'))->newInstanceWithoutConstructor();
+$GLOBALS['can'] = true;
+$pins = array(
+    array('lat' => '40.7', 'lng' => '-74', 'label' => 'New York <b>office</b>', 'url' => 'https://example.com/ny', 'color' => '#ff0000'),
+    array('lat' => -33.9, 'lng' => 151.2, 'label' => 'Sydney', 'url' => '', 'color' => ''),
+);
+$database->calls = array();
+$response = call_handler($admin, 'ajax_save_map', array_merge($valid, array('pins' => json_encode($pins))));
+$saved = $database->calls ? $database->calls[0][1]['pins'] : null;
+if (!$response || !$response['success'] || !is_array($saved) || count($saved) !== 2) {
+    $failures[] = 'pins from the edit form were not saved: ' . json_encode(array($response, $saved));
+} else {
+    if ($saved[0]['lat'] !== 40.7 || $saved[0]['lng'] !== -74.0) {
+        $failures[] = 'first pin saved at ' . json_encode(array($saved[0]['lat'], $saved[0]['lng'])) . ', expected [40.7,-74]';
+    }
+    if (($saved[0]['data']['label'] ?? null) !== 'New York office' || ($saved[0]['data']['url'] ?? null) !== 'https://example.com/ny') {
+        $failures[] = 'first pin label or link saved as ' . json_encode($saved[0]['data'] ?? null);
+    }
+    if (($saved[0]['svgOptions']['color'] ?? null) !== '#ff0000' || !preg_match('/^#[0-9a-f]{6}$/i', $saved[1]['svgOptions']['color'] ?? '')) {
+        $failures[] = 'pin colours saved as ' . json_encode(array($saved[0]['svgOptions'] ?? null, $saved[1]['svgOptions'] ?? null));
+    }
+}
+$frontend->renders = 0;
+$response = call_handler($admin, 'ajax_preview_map', array_merge($valid, array('pins' => json_encode($pins))));
+if (!$response || !$response['success'] || !is_array($frontend->pins) || count($frontend->pins) !== 2) {
+    $failures[] = 'the preview did not render the form\'s pins: ' . json_encode(array($response, $frontend->pins));
+}
+
+// 7. Pins that would inject markup, open a non-http(s) link or land off the map are refused
+$hostile_pins = array(
+    'javascript: link' => array('lat' => 1, 'lng' => 1, 'label' => 'x', 'url' => 'javascript:alert(1)', 'color' => ''),
+    'data: link' => array('lat' => 1, 'lng' => 1, 'label' => 'x', 'url' => 'data:text/html,<script>alert(1)</script>', 'color' => ''),
+    'link without a host' => array('lat' => 1, 'lng' => 1, 'label' => 'x', 'url' => 'https://', 'color' => ''),
+    'link without a label' => array('lat' => 1, 'lng' => 1, 'label' => '', 'url' => 'https://example.com', 'color' => ''),
+    'latitude 91' => array('lat' => 91, 'lng' => 1, 'label' => '', 'url' => '', 'color' => ''),
+    'longitude text' => array('lat' => 1, 'lng' => 'east', 'label' => '', 'url' => '', 'color' => ''),
+    'colour attribute' => array('lat' => 1, 'lng' => 1, 'label' => '', 'url' => '', 'color' => '#f00" onmouseover="alert(1)'),
+);
+foreach ($hostile_pins as $case => $pin) {
+    foreach (array('ajax_save_map', 'ajax_preview_map') as $method) {
+        $database->calls = array();
+        $frontend->renders = 0;
+        $response = call_handler($admin, $method, array_merge($valid, array('pins' => json_encode(array($pin)))));
+        if ($database->calls || $frontend->renders || !$response || $response['success']) {
+            $failures[] = "$method accepted a pin with a $case";
+        }
+    }
+}
+foreach (array('not json' => 'not json', 'an object' => '{"lat":1}', '101 pins' => json_encode(array_fill(0, 101, array('lat' => 1, 'lng' => 1)))) as $case => $value) {
+    $database->calls = array();
+    $response = call_handler($admin, 'ajax_save_map', array_merge($valid, array('pins' => $value)));
+    if ($database->calls || !$response || $response['success']) {
+        $failures[] = "ajax_save_map accepted pins as $case";
+    }
+}
+
+// 8. The edit form lists the saved pins, escaped
+$database->map = array_merge($database->map, array(
+    'config' => array_merge($database->map['config'], array('countries' => null)),
+    'pins' => array(array('lat' => 10, 'lng' => 20, 'svgOptions' => array('color' => '#00ff00'), 'data' => array('label' => '"><script>alert(2)</script>', 'url' => 'https://example.com/a'))),
+));
+ob_start();
+$admin->add_map_page();
+$html = ob_get_clean();
+if (strpos($html, '<script>') !== false) {
+    $failures[] = 'edit form printed a stored pin label raw';
+}
+if (strpos($html, 'https://example.com/a') === false || strpos($html, '#00ff00') === false) {
+    $failures[] = 'edit form does not list the saved pin';
+}
+
 if ($failures) {
     fwrite(STDERR, "FAIL\n- " . implode("\n- ", $failures) . "\n");
     exit(1);

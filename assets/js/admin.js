@@ -35,16 +35,51 @@ jQuery(document).ready(function($) {
         }, 2000);
     });
     
+    // Pins: add a row from the template, remove a row
+    $('#add-pin').on('click', function() {
+        var template = document.getElementById('dotted-map-pin-template');
+        if (!template) {
+            return;
+        }
+        var $row = $(template.content.cloneNode(true)).find('tr');
+        $('#dotted-map-pins-rows').append($row);
+        $row.find('.pin-lat').trigger('focus');
+    });
+
+    $('#dotted-map-form').on('click', '.remove-pin', function() {
+        $(this).closest('tr').remove();
+        $('#add-pin').trigger('focus');
+        schedulePreview();
+    });
+
+    // The pins in the form, as the JSON array the server reads
+    function collectPins() {
+        var pins = [];
+        $('#dotted-map-pins-rows .dotted-map-pin-row').each(function() {
+            var $row = $(this);
+            pins.push({
+                lat: $row.find('.pin-lat').val(),
+                lng: $row.find('.pin-lng').val(),
+                label: $row.find('.pin-label').val(),
+                url: $row.find('.pin-url').val(),
+                color: $row.find('.pin-color').val()
+            });
+        });
+        return JSON.stringify(pins);
+    }
+
     // Auto-preview when settings change
     var previewTimeout;
-    $('#dotted-map-form input, #dotted-map-form select').on('change input', function() {
+    function schedulePreview() {
         clearTimeout(previewTimeout);
         previewTimeout = setTimeout(function() {
             if ($('#map-preview svg').length > 0) {
                 previewMap();
             }
         }, 500);
-    });
+    }
+
+    $('#dotted-map-form').on('change input', 'input, select', schedulePreview);
     
     // Save map function
     function saveMap() {
@@ -73,7 +108,8 @@ jQuery(document).ready(function($) {
             color: $('#map_color').val(),
             backgroundColor: $('#map_background_color').val(),
             radius: $('#map_radius').val(),
-            countries: $('#map_countries').val()
+            countries: $('#map_countries').val(),
+            pins: collectPins()
         };
         
         // Send AJAX request
@@ -111,8 +147,10 @@ jQuery(document).ready(function($) {
         var $previewContainer = $('#map-preview');
         
         // Show loading state
+        var previewLabel = $previewButton.data('original-text') || $previewButton.text();
+        $previewButton.data('original-text', previewLabel);
         $previewButton.prop('disabled', true).text(dottedMapAdmin.strings.loading);
-        $previewContainer.addClass('dotted-map-loading');
+        $previewContainer.addClass('dotted-map-loading').attr('aria-busy', 'true');
         
         // Prepare data
         var formData = {
@@ -125,7 +163,8 @@ jQuery(document).ready(function($) {
             color: $('#map_color').val(),
             backgroundColor: $('#map_background_color').val(),
             radius: $('#map_radius').val(),
-            countries: $('#map_countries').val()
+            countries: $('#map_countries').val(),
+            pins: collectPins()
         };
         
         // Send AJAX request
@@ -136,16 +175,17 @@ jQuery(document).ready(function($) {
             success: function(response) {
                 if (response.success) {
                     $previewContainer.html(response.data.svg);
+                    $previewContainer.find('svg').first().attr({ role: 'img', 'aria-label': dottedMapAdmin.strings.preview });
                 } else {
-                    $previewContainer.empty().append($('<p class="error">').text(response.data || dottedMapAdmin.strings.error));
+                    $previewContainer.empty().append($('<p class="error" role="alert">').text(response.data || dottedMapAdmin.strings.error));
                 }
             },
             error: function() {
-                $previewContainer.empty().append($('<p class="error">').text(dottedMapAdmin.strings.error));
+                $previewContainer.empty().append($('<p class="error" role="alert">').text(dottedMapAdmin.strings.error));
             },
             complete: function() {
-                $previewButton.prop('disabled', false).text(dottedMapAdmin.strings.preview_map);
-                $previewContainer.removeClass('dotted-map-loading');
+                $previewButton.prop('disabled', false).text(previewLabel);
+                $previewContainer.removeClass('dotted-map-loading').removeAttr('aria-busy');
             }
         });
     }
@@ -182,7 +222,18 @@ jQuery(document).ready(function($) {
         var isValid = true;
         
         // Clear previous errors
-        $('.dotted-map-form-error').removeClass('dotted-map-form-error');
+        $('.dotted-map-form-error').each(function() {
+            var $field = $(this);
+            $field.removeClass('dotted-map-form-error').removeAttr('aria-invalid');
+            var describedBy = ($field.attr('aria-describedby') || '').split(' ').filter(function(id) {
+                return id && id.indexOf('dotted-map-error-') !== 0;
+            }).join(' ');
+            if (describedBy) {
+                $field.attr('aria-describedby', describedBy);
+            } else {
+                $field.removeAttr('aria-describedby');
+            }
+        });
         $('.dotted-map-error-message').remove();
         
         // Validate required fields
@@ -226,19 +277,81 @@ jQuery(document).ready(function($) {
             }
         });
         
+        // Validate pins (the server checks them again)
+        $('#dotted-map-pins-rows .dotted-map-pin-row').each(function() {
+            var $row = $(this);
+            var checks = [
+                ['.pin-lat', -90, 90, 'Latitude must be between -90 and 90'],
+                ['.pin-lng', -180, 180, 'Longitude must be between -180 and 180']
+            ];
+            checks.forEach(function(check) {
+                var $field = $row.find(check[0]);
+                var value = $field.val().trim();
+                var number = Number(value);
+                if (value === '' || !isFinite(number) || number < check[1] || number > check[2]) {
+                    addFieldError($field, check[3]);
+                    isValid = false;
+                }
+            });
+
+            var $url = $row.find('.pin-url');
+            var url = $url.val().trim();
+            if (url && !isHttpUrl(url)) {
+                addFieldError($url, 'Enter a full http:// or https:// address');
+                isValid = false;
+            } else if (url && !$row.find('.pin-label').val().trim()) {
+                addFieldError($row.find('.pin-label'), 'A pin with a link needs a label');
+                isValid = false;
+            }
+
+            var $color = $row.find('.pin-color');
+            if ($color.val().trim() && !/^#[0-9A-Fa-f]{6}$/.test($color.val().trim())) {
+                addFieldError($color, 'Please enter a valid hex color code');
+                isValid = false;
+            }
+        });
+
+        // Move focus to the first field to fix
+        $('.dotted-map-form-error').first().trigger('focus');
+
         return isValid;
     }
     
-    // Add field error
+    function isHttpUrl(value) {
+        try {
+            var url = new URL(value);
+            return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // Add field error: the message is linked to the field, which is marked invalid
+    var errorCount = 0;
     function addFieldError($field, message) {
-        $field.addClass('dotted-map-form-error');
-        $field.after('<span class="dotted-map-error-message">' + message + '</span>');
+        var id = 'dotted-map-error-' + (++errorCount);
+        var describedBy = $field.attr('aria-describedby');
+        $field.addClass('dotted-map-form-error')
+            .attr('aria-invalid', 'true')
+            .attr('aria-describedby', describedBy ? describedBy + ' ' + id : id);
+        $field.after($('<span class="dotted-map-error-message">').attr('id', id).text(message));
     }
     
-    // Show notice
+    // Show notice in a live region that is on the page before it changes, so screen
+    // readers announce it: politely, or at once (role="alert") for errors
     function showNotice(message, type) {
-        var $notice = $('<div class="dotted-map-notice">').addClass(type).text(message);
-        $('.wrap > h1').after($notice);
+        var $region = $('#dotted-map-notices');
+        if ($region.length === 0) {
+            $region = $('<div id="dotted-map-notices" role="status" aria-live="polite">');
+            $('.wrap > h1').first().after($region);
+        }
+        var $notice = $('<div class="dotted-map-notice">')
+            .addClass(type)
+            .text(message);
+        if (type === 'error') {
+            $notice.attr('role', 'alert');
+        }
+        $region.append($notice);
         
         // Auto-remove after 5 seconds
         setTimeout(function() {

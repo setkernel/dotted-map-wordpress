@@ -217,6 +217,28 @@
     border-color: #005a87;
 }
 
+/* Pins table */
+.dotted-map-pins {
+    max-width: 900px;
+}
+
+.dotted-map-pins td {
+    vertical-align: top;
+}
+
+.dotted-map-pins input {
+    width: 100%;
+}
+
+.dotted-map-pins .pin-lat,
+.dotted-map-pins .pin-lng {
+    max-width: 8em;
+}
+
+.dotted-map-pins .pin-color {
+    max-width: 6em;
+}
+
 /* Form validation */
 .dotted-map-form-error {
     border-color: #dc3545 !important;

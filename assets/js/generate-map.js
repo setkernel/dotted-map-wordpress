@@ -50,6 +50,62 @@ function toLibraryCountries(countries) {
     return ids;
 }
 
+// Text for an SVG attribute or element: pin labels and links come from the admin
+function escapeXml(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// A pin link, or '' unless it is an absolute http(s) URL
+function safePinUrl(value) {
+    if (typeof value !== 'string') {
+        return '';
+    }
+    const trimmed = value.trim();
+    try {
+        // Browsers parse the href the same way, so this is the scheme they would follow
+        const url = new URL(trimmed);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname ? trimmed : '';
+    } catch (error) {
+        return '';
+    }
+}
+
+// Markup for the pins with a label or a link: a transparent hit area over the
+// pin's dot, which frontend.js gives a tooltip. A linked pin is an SVG <a>, so it
+// works with a keyboard and without JavaScript; its label is its accessible name.
+function pinMarkup(map, pins, hitRadius) {
+    let markup = '';
+    for (const pin of pins) {
+        const data = pin && typeof pin.data === 'object' && pin.data ? pin.data : {};
+        const label = typeof data.label === 'string' ? data.label.trim() : '';
+        const url = safePinUrl(data.url);
+        const lat = parseFloat(pin && pin.lat);
+        const lng = parseFloat(pin && pin.lng);
+        if ((!label && !url) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+            continue;
+        }
+        const point = map.getPin({ lat, lng });
+        if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            continue;
+        }
+        const name = escapeXml(label || url);
+        const title = `<title>${name}</title>`;
+        const hitArea = `<circle cx="${point.x}" cy="${point.y}" r="${hitRadius}" fill="transparent" />`;
+        const tooltip = label ? ` data-tooltip="${escapeXml(label)}"` : '';
+        if (url) {
+            markup += `<a class="dotted-map-pin" href="${escapeXml(url)}" aria-label="${name}"${tooltip}>${title}${hitArea}</a>`;
+        } else {
+            markup += `<g class="dotted-map-pin"${tooltip}>${title}${hitArea}</g>`;
+        }
+    }
+    return markup;
+}
+
 // Get input file from command line arguments
 const inputFile = process.argv[2];
 
@@ -179,8 +235,14 @@ try {
     }
     
     // Generate SVG, with the radius in grid units
-    const svg = map.getSVG({ ...svgSettings, radius: toLibraryRadius(radius) });
+    let svg = map.getSVG({ ...svgSettings, radius: toLibraryRadius(radius) });
     
+    // Labelled and linked pins, over the dots; the hit area is at least 12 px across
+    const pinsMarkup = Array.isArray(pins) ? pinMarkup(map, pins, toGridUnits(Math.max(6, radius * 2))) : '';
+    if (pinsMarkup) {
+        svg = svg.replace(/<\/svg>\s*$/, `${pinsMarkup}</svg>`);
+    }
+
     // The library only sets a viewBox: show the map at the configured size
     // (frontend.css lets it shrink to its container, keeping the aspect ratio)
     console.log(svg.replace(/^<svg /, `<svg width="${width}" height="${height}" `));

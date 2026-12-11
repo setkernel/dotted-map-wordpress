@@ -168,3 +168,37 @@ test('keeps hexagon dots apart on both grids, like circles', () => {
         }
     }
 });
+
+// Pins the admin saves: { lat, lng, svgOptions: { color }, data: { label, url } }
+test('prints labelled and linked pins as dotted-map-pin elements, escaping their text', () => {
+    const result = run({
+        config: baseConfig,
+        pins: [
+            { lat: 40.7, lng: -74, svgOptions: { color: '#ff0000' }, data: { label: 'New "York" <b>&', url: 'https://example.com/?a=1&b="2"' } },
+            { lat: 51.5, lng: -0.1, svgOptions: { color: '#00ff00' }, data: { label: 'London' } }
+        ]
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    const pins = result.stdout.match(/<(a|g) class="dotted-map-pin"[^>]*>.*?<\/\1>/gs) || [];
+    assert.strictEqual(pins.length, 2, result.stdout.slice(-1000));
+    assert.match(pins[0], /^<a class="dotted-map-pin" href="https:\/\/example\.com\/\?a=1&amp;b=&quot;2&quot;"/);
+    assert.match(pins[0], /aria-label="New &quot;York&quot; &lt;b&gt;&amp;"/);
+    assert.match(pins[0], /<title>New &quot;York&quot; &lt;b&gt;&amp;<\/title>/);
+    assert.match(pins[1], /^<g class="dotted-map-pin" data-tooltip="London"/);
+    assert.doesNotMatch(result.stdout, /<b>/);
+});
+
+test('never prints a pin link that is not http(s), or pin markup from other pin fields', () => {
+    const result = run({
+        config: baseConfig,
+        pins: [
+            { lat: 40.7, lng: -74, data: { label: 'x', url: 'javascript:alert(1)' } },
+            { lat: 41, lng: -73, data: { label: 'y', url: ' data:text/html,<script>alert(1)</script>' } },
+            { lat: 42, lng: -72, svgOptions: { color: '"/><script>alert(1)</script>' }, data: { label: 'z' } }
+        ]
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /javascript:|data:text|<script/);
+    assert.doesNotMatch(result.stdout, /<a /);
+    assert.strictEqual((result.stdout.match(/class="dotted-map-pin"/g) || []).length, 3);
+});

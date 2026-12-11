@@ -1,6 +1,17 @@
 jQuery(document).ready(function($) {
     'use strict';
     
+    // Set before initializeMaps() runs below
+    var strings = $.extend({
+        error: 'Map unavailable',
+        close: 'Close',
+        reset: 'Reset view'
+    }, (window.dottedMapFrontend && dottedMapFrontend.strings) || {});
+
+    // A map another request was still rendering is fetched again, a few times
+    var PENDING_RETRY_DELAY = 3000;
+    var PENDING_RETRIES = 5;
+
     // Initialize maps
     initializeMaps();
     
@@ -23,13 +34,31 @@ jQuery(document).ready(function($) {
     
     function loadMap(mapId, $container) {
         // Check if map already has SVG content
-        if ($container.find('svg').length > 0) {
+        if ($container.find('svg').length > 0 && $container.attr('data-pending') !== 'true') {
             processMapInteractivity($container);
             return;
         }
-        
+        if ($container.attr('data-pending') === 'true') {
+            schedulePendingRetry(mapId, $container);
+            return;
+        }
+        fetchMap(mapId, $container);
+    }
+
+    function schedulePendingRetry(mapId, $container) {
+        var attempts = $container.data('dotted-map-retries') || 0;
+        if (attempts >= PENDING_RETRIES) {
+            return;
+        }
+        $container.data('dotted-map-retries', attempts + 1);
+        setTimeout(function() {
+            fetchMap(mapId, $container);
+        }, PENDING_RETRY_DELAY);
+    }
+
+    function fetchMap(mapId, $container) {
         // Show loading state
-        $container.addClass('dotted-map-loading');
+        $container.addClass('dotted-map-loading').attr('aria-busy', 'true');
         
         // Load map via AJAX
         $.ajax({
@@ -41,19 +70,31 @@ jQuery(document).ready(function($) {
                 map_id: mapId
             },
             success: function(response) {
-                if (response.success) {
+                if (response.success && response.data && typeof response.data.svg === 'string') {
+                    // The server's own SVG: rendered by generate-map.js, labels escaped
                     $container.html(response.data.svg);
+                    if (response.data.pending) {
+                        $container.attr({ 'data-pending': 'true', role: 'status' });
+                        schedulePendingRetry(mapId, $container);
+                        return;
+                    }
+                    $container.removeAttr('data-pending');
+                    if (response.data.status === 'failed') {
+                        $container.attr('role', 'status');
+                    } else {
+                        $container.removeAttr('role');
+                    }
                     processMapInteractivity($container);
                     $container.addClass('fade-in');
                 } else {
-                    showError($container, response.data || 'Failed to load map');
+                    showError($container, typeof response.data === 'string' && response.data ? response.data : strings.error);
                 }
             },
             error: function() {
-                showError($container, 'Failed to load map');
+                showError($container, strings.error);
             },
             complete: function() {
-                $container.removeClass('dotted-map-loading');
+                $container.removeClass('dotted-map-loading').removeAttr('aria-busy');
             }
         });
     }
@@ -62,21 +103,28 @@ jQuery(document).ready(function($) {
         var $svg = $container.find('svg');
         if ($svg.length === 0) return;
         
-        // Add accessibility attributes
-        $svg.attr('role', 'img');
-        $svg.attr('aria-label', 'Interactive dotted map');
+        // The server names the map from its name and description; only fill in a
+        // name when an SVG arrives without one
+        if (!$svg.attr('role')) {
+            $svg.attr('role', 'img');
+        }
+        if (!$svg.attr('aria-label') && !$svg.attr('aria-labelledby')) {
+            $svg.attr('aria-label', 'Map');
+        }
         
         // Handle pin interactions
         $svg.find('.dotted-map-pin').each(function() {
             var $pin = $(this);
-            var pinData = $pin.data();
+            // attr(), not data(): data() turns JSON-like text into objects
+            var tooltip = $pin.attr('data-tooltip');
+            var click = $pin.attr('data-click');
             
-            if (pinData.tooltip) {
-                setupTooltip($pin, pinData.tooltip);
+            if (tooltip) {
+                setupTooltip($pin, tooltip);
             }
             
-            if (pinData.click) {
-                setupClickHandler($pin, pinData.click);
+            if (click) {
+                setupClickHandler($pin, $container, click);
             }
         });
         
@@ -94,70 +142,101 @@ jQuery(document).ready(function($) {
         $container.trigger('dotted-map-loaded', [$svg]);
     }
     
+    // The tooltip shows the pin's label as text, on hover and on keyboard focus
     function setupTooltip($pin, tooltipText) {
-        var $tooltip = $('<div class="dotted-map-tooltip">' + tooltipText + '</div>');
+        var $tooltip = $('<div class="dotted-map-tooltip" role="tooltip">').text(String(tooltipText));
         $('body').append($tooltip);
         
-        $pin.on('mouseenter', function(e) {
-            var pinOffset = $pin.offset();
-            var pinWidth = $pin.width();
-            var pinHeight = $pin.height();
-            
+        function showAt(left, top) {
             $tooltip.css({
-                left: pinOffset.left + (pinWidth / 2) - ($tooltip.width() / 2),
-                top: pinOffset.top - $tooltip.height() - 10
+                left: left - ($tooltip.outerWidth() / 2),
+                top: top - $tooltip.outerHeight() - 10
             }).addClass('show');
-        });
+        }
         
-        $pin.on('mouseleave', function() {
+        function showOverPin() {
+            var rect = $pin[0].getBoundingClientRect();
+            showAt(rect.left + window.pageXOffset + rect.width / 2, rect.top + window.pageYOffset);
+        }
+
+        $pin.on('mouseenter focus', showOverPin);
+
+        $pin.on('mouseleave blur', function() {
             $tooltip.removeClass('show');
         });
         
         $pin.on('mousemove', function(e) {
-            $tooltip.css({
-                left: e.pageX - ($tooltip.width() / 2),
-                top: e.pageY - $tooltip.height() - 10
-            });
+            showAt(e.pageX, e.pageY);
         });
     }
     
-    function setupClickHandler($pin, clickAction) {
+    // An absolute http(s) URL, or null: never javascript:, data: or other schemes
+    function safeUrl(value) {
+        if (typeof value !== 'string' || !value.trim()) {
+            return null;
+        }
+        try {
+            var url = new URL(value.trim(), window.location.href);
+            return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function parseClickAction(clickAction) {
+        if (clickAction && typeof clickAction === 'object') {
+            return clickAction;
+        }
+        try {
+            var action = JSON.parse(clickAction);
+            return action && typeof action === 'object' ? action : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function setupClickHandler($pin, $container, clickAction) {
+        var action = parseClickAction(clickAction);
+        if (!action) {
+            console.error('Invalid click action data:', clickAction);
+            return;
+        }
+
         $pin.on('click', function(e) {
             e.preventDefault();
             
-            // Parse click action
-            try {
-                var action = JSON.parse(clickAction);
-                
-                switch (action.type) {
-                    case 'url':
-                        if (action.target === '_blank') {
-                            window.open(action.url, '_blank');
-                        } else {
-                            window.location.href = action.url;
-                        }
+            switch (action.type) {
+                case 'url':
+                    var url = safeUrl(action.url);
+                    if (!url) {
+                        console.warn('Pin link is not an http(s) URL; not opened');
                         break;
-                        
-                    case 'modal':
-                        showModal(action.content);
-                        break;
-                        
-                    case 'custom':
-                        if (typeof window[action.function] === 'function') {
-                            window[action.function](action.data);
-                        }
-                        break;
-                        
-                    default:
-                        console.warn('Unknown click action type:', action.type);
-                }
-            } catch (e) {
-                console.error('Invalid click action data:', clickAction);
+                    }
+                    if (action.target === '_blank') {
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                    } else {
+                        window.location.href = url;
+                    }
+                    break;
+
+                case 'modal':
+                    // Shown as text, never as HTML
+                    showModal(action.content, $pin);
+                    break;
+
+                case 'custom':
+                    // No longer calls window[action.function]: the page listens instead, as
+                    // $(document).on('dotted-map-pin-action', function (e, action, pin) { ... })
+                    $container.trigger('dotted-map-pin-action', [action, $pin[0]]);
+                    break;
+
+                default:
+                    console.warn('Unknown click action type:', action.type);
             }
         });
         
         // Add keyboard support
-        $pin.attr('tabindex', '0');
+        $pin.attr({ tabindex: '0', role: action.type === 'url' ? 'link' : 'button' });
         $pin.on('keydown', function(e) {
             if (e.keyCode === 13 || e.keyCode === 32) { // Enter or Space
                 e.preventDefault();
@@ -217,7 +296,7 @@ jQuery(document).ready(function($) {
         }
         
         // Reset button
-        var $resetButton = $('<button class="dotted-map-reset">Reset View</button>');
+        var $resetButton = $('<button type="button" class="dotted-map-reset">').text(strings.reset);
         $container.append($resetButton);
         
         $resetButton.on('click', function() {
@@ -248,46 +327,63 @@ jQuery(document).ready(function($) {
         $(window).on('resize', debounce(updateSize, 250));
     }
     
-    function showModal(content) {
-        var $modal = $('<div class="dotted-map-modal-overlay">' +
-            '<div class="dotted-map-modal">' +
-            '<div class="dotted-map-modal-header">' +
-            '<button class="dotted-map-modal-close">&times;</button>' +
-            '</div>' +
-            '<div class="dotted-map-modal-content">' + content + '</div>' +
-            '</div>' +
-            '</div>');
+    // A dialog with the pin's content as text; it takes focus and gives it back on close
+    var modalCount = 0;
+    function showModal(content, $opener) {
+        var contentId = 'dotted-map-modal-content-' + (++modalCount);
+        var $close = $('<button type="button" class="dotted-map-modal-close">')
+            .attr('aria-label', strings.close)
+            .append($('<span aria-hidden="true">').text('×'));
+        var $dialog = $('<div class="dotted-map-modal" role="dialog" aria-modal="true" tabindex="-1">')
+            .attr('aria-describedby', contentId)
+            .append($('<div class="dotted-map-modal-header">').append($close))
+            .append($('<div class="dotted-map-modal-content" tabindex="0">').attr('id', contentId).text(content == null ? '' : String(content)));
+        if ($opener && $opener.attr('data-tooltip')) {
+            $dialog.attr('aria-label', $opener.attr('data-tooltip'));
+        }
+        var $modal = $('<div class="dotted-map-modal-overlay">').append($dialog);
         
         $('body').append($modal);
         
-        // Close modal handlers
-        $modal.find('.dotted-map-modal-close').on('click', function() {
+        function close() {
+            $(document).off('keydown.dottedMapModal');
             $modal.fadeOut(300, function() {
                 $modal.remove();
             });
-        });
+            if ($opener && $opener.length) {
+                $opener.trigger('focus');
+            }
+        }
         
+        // Close modal handlers
+        $close.on('click', close);
+
         $modal.on('click', function(e) {
             if (e.target === this) {
-                $modal.fadeOut(300, function() {
-                    $modal.remove();
-                });
+                close();
             }
         });
         
-        // Keyboard support
-        $(document).on('keydown.modal', function(e) {
+        // Escape closes; Tab moves between the close button and the (scrollable) content
+        var $content = $dialog.find('.dotted-map-modal-content');
+        $(document).on('keydown.dottedMapModal', function(e) {
             if (e.keyCode === 27) { // Escape
-                $modal.find('.dotted-map-modal-close').trigger('click');
-                $(document).off('keydown.modal');
+                close();
+            } else if (e.keyCode === 9) { // Tab
+                e.preventDefault();
+                ($close.is(document.activeElement) ? $content : $close).trigger('focus');
             }
         });
         
         $modal.fadeIn(300);
+        $close.trigger('focus');
     }
     
+    // The message is text, announced at once
     function showError($container, message) {
-        $container.html('<div class="dotted-map-error">' + message + '</div>');
+        $container.removeAttr('role').empty().append(
+            $('<div class="dotted-map-error" role="alert">').text(String(message))
+        );
     }
     
     function debounce(func, wait) {
