@@ -15,6 +15,13 @@ class Dotted_Map_WP_Admin {
     private $database;
     
     /**
+     * Pin limits: each pin is a dot and some markup in every render
+     */
+    const MAX_PINS = 100;
+    const PIN_LABEL_MAX = 200;
+    const PIN_DEFAULT_COLOR = '#d63638';
+
+    /**
      * Constructor
      */
     public function __construct() {
@@ -116,7 +123,8 @@ class Dotted_Map_WP_Admin {
                 'confirm_delete' => __('Are you sure you want to delete this map?', 'dotted-map-wordpress'),
                 'error' => __('An error occurred. Please try again.', 'dotted-map-wordpress'),
                 'success' => __('Map saved successfully!', 'dotted-map-wordpress'),
-                'loading' => __('Loading...', 'dotted-map-wordpress')
+                'loading' => __('Loading...', 'dotted-map-wordpress'),
+                'preview' => __('Map preview', 'dotted-map-wordpress')
             )
         ));
     }
@@ -266,11 +274,39 @@ class Dotted_Map_WP_Admin {
                             </table>
                         </td>
                     </tr>
+
+                    <tr>
+                        <th scope="row" id="dotted-map-pins-heading"><?php _e('Pins', 'dotted-map-wordpress'); ?></th>
+                        <td>
+                            <p class="description" id="dotted-map-pins-help"><?php _e('A pin marks a place on the map. Its label shows on hover and focus; a pin with a link (http or https only) needs a label.', 'dotted-map-wordpress'); ?></p>
+                            <table class="dotted-map-pins widefat" aria-labelledby="dotted-map-pins-heading" aria-describedby="dotted-map-pins-help">
+                                <thead>
+                                    <tr>
+                                        <th scope="col"><?php _e('Latitude', 'dotted-map-wordpress'); ?></th>
+                                        <th scope="col"><?php _e('Longitude', 'dotted-map-wordpress'); ?></th>
+                                        <th scope="col"><?php _e('Label', 'dotted-map-wordpress'); ?></th>
+                                        <th scope="col"><?php _e('Link', 'dotted-map-wordpress'); ?></th>
+                                        <th scope="col"><?php _e('Color', 'dotted-map-wordpress'); ?></th>
+                                        <th scope="col"><span class="screen-reader-text"><?php _e('Actions', 'dotted-map-wordpress'); ?></span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dotted-map-pins-rows">
+                                    <?php
+                                    foreach ((is_array($map['pins']) ? $map['pins'] : array()) as $pin) {
+                                        $this->pin_row(is_array($pin) ? $pin : array());
+                                    }
+                                    ?>
+                                </tbody>
+                            </table>
+                            <template id="dotted-map-pin-template"><?php $this->pin_row(array()); ?></template>
+                            <p><button type="button" class="button" id="add-pin"><?php _e('Add pin', 'dotted-map-wordpress'); ?></button></p>
+                        </td>
+                    </tr>
                 </table>
                 
                 <div class="dotted-map-preview-container">
                     <h3><?php _e('Preview', 'dotted-map-wordpress'); ?></h3>
-                    <div id="map-preview" style="border: 1px solid #ddd; padding: 20px; background: #f9f9f9;">
+                    <div id="map-preview" aria-live="polite" style="border: 1px solid #ddd; padding: 20px; background: #f9f9f9;">
                         <p><?php _e('Click "Preview Map" to see your map', 'dotted-map-wordpress'); ?></p>
                     </div>
                     <button type="button" id="preview-map" class="button"><?php _e('Preview Map', 'dotted-map-wordpress'); ?></button>
@@ -285,6 +321,28 @@ class Dotted_Map_WP_Admin {
         <?php
     }
     
+    /**
+     * One row of the pins table: a saved pin, or an empty row for the "Add pin" template
+     */
+    private function pin_row($pin) {
+        $data = isset($pin['data']) && is_array($pin['data']) ? $pin['data'] : array();
+        $color = $pin['svgOptions']['color'] ?? '';
+        $fields = array(
+            'lat' => array(__('Latitude', 'dotted-map-wordpress'), 'number', $pin['lat'] ?? '', ' step="any" min="-90" max="90"'),
+            'lng' => array(__('Longitude', 'dotted-map-wordpress'), 'number', $pin['lng'] ?? '', ' step="any" min="-180" max="180"'),
+            'label' => array(__('Label', 'dotted-map-wordpress'), 'text', $data['label'] ?? '', ' maxlength="' . self::PIN_LABEL_MAX . '"'),
+            'url' => array(__('Link', 'dotted-map-wordpress'), 'url', $data['url'] ?? '', ' placeholder="https://"'),
+            'color' => array(__('Color', 'dotted-map-wordpress'), 'text', is_string($color) && preg_match('/^#[0-9a-fA-F]{6}$/', $color) ? $color : self::PIN_DEFAULT_COLOR, ' maxlength="7"'),
+        );
+        echo '<tr class="dotted-map-pin-row">';
+        foreach ($fields as $key => $field) {
+            $value = is_scalar($field[2]) ? (string) $field[2] : '';
+            echo '<td><input type="' . $field[1] . '" class="pin-' . $key . '" aria-label="' . esc_attr($field[0]) . '" value="' . esc_attr($value) . '"' . $field[3] . '></td>';
+        }
+        echo '<td><button type="button" class="button-link remove-pin">' . esc_html(__('Remove pin', 'dotted-map-wordpress')) . '</button></td>';
+        echo '</tr>';
+    }
+
     /**
      * Settings page
      */
@@ -368,7 +426,7 @@ class Dotted_Map_WP_Admin {
             update_option('dotted_map_wp_' . $key, $value);
         }
         
-        echo '<div class="notice notice-success"><p>' . __('Settings saved successfully!', 'dotted-map-wordpress') . '</p></div>';
+        echo '<div class="notice notice-success" role="status"><p>' . __('Settings saved successfully!', 'dotted-map-wordpress') . '</p></div>';
     }
     
     /**
@@ -406,11 +464,91 @@ class Dotted_Map_WP_Admin {
     }
     
     /**
+     * Read the pins the edit form posts as a JSON array of
+     * { lat, lng, label, url, color }. Returns array($pins, $errors), with each pin
+     * in the shape generate-map.js renders: { lat, lng, svgOptions: { color },
+     * data: { label, url } }. Labels are plain text, links absolute http(s) URLs.
+     */
+    private function pins_from_request() {
+        $raw = isset($_POST['pins']) ? (string) wp_unslash($_POST['pins']) : '';
+        if (trim($raw) === '') {
+            return array(array(), array());
+        }
+
+        $posted = json_decode($raw, true);
+        if (!is_array($posted) || ($posted && array_keys($posted) !== range(0, count($posted) - 1))) {
+            return array(array(), array(__('Pins could not be read.', 'dotted-map-wordpress')));
+        }
+        if (count($posted) > self::MAX_PINS) {
+            return array(array(), array(sprintf(__('A map can have at most %d pins.', 'dotted-map-wordpress'), self::MAX_PINS)));
+        }
+
+        $pins = array();
+        $errors = array();
+        foreach ($posted as $index => $pin) {
+            $number = $index + 1;
+            if (!is_array($pin)) {
+                $errors[] = sprintf(__('Pin %d could not be read.', 'dotted-map-wordpress'), $number);
+                continue;
+            }
+
+            $lat = $pin['lat'] ?? null;
+            $lng = $pin['lng'] ?? null;
+            if (!is_numeric($lat) || $lat < -90 || $lat > 90) {
+                $errors[] = sprintf(__('Pin %d: latitude must be a number between -90 and 90.', 'dotted-map-wordpress'), $number);
+            }
+            if (!is_numeric($lng) || $lng < -180 || $lng > 180) {
+                $errors[] = sprintf(__('Pin %d: longitude must be a number between -180 and 180.', 'dotted-map-wordpress'), $number);
+            }
+
+            $label = is_string($pin['label'] ?? null) ? sanitize_text_field($pin['label']) : '';
+            if ((function_exists('mb_strlen') ? mb_strlen($label, 'UTF-8') : strlen($label)) > self::PIN_LABEL_MAX) {
+                $errors[] = sprintf(__('Pin %1$d: the label can be at most %2$d characters.', 'dotted-map-wordpress'), $number, self::PIN_LABEL_MAX);
+            }
+
+            $url = is_string($pin['url'] ?? null) ? trim($pin['url']) : '';
+            if ($url !== '' && !$this->is_http_url($url)) {
+                $errors[] = sprintf(__('Pin %d: the link must be a full http:// or https:// address.', 'dotted-map-wordpress'), $number);
+            } elseif ($url !== '' && $label === '') {
+                $errors[] = sprintf(__('Pin %d: a pin with a link needs a label, which names the link for screen readers.', 'dotted-map-wordpress'), $number);
+            }
+
+            $color = is_string($pin['color'] ?? null) ? trim($pin['color']) : '';
+            if ($color === '') {
+                $color = self::PIN_DEFAULT_COLOR;
+            } elseif (!preg_match('/^#[0-9a-fA-F]{6}\z/', $color)) {
+                $errors[] = sprintf(__('Pin %d: the color must be a hex color code like #d63638.', 'dotted-map-wordpress'), $number);
+            }
+
+            $pins[] = array(
+                'lat' => (float) $lat,
+                'lng' => (float) $lng,
+                'svgOptions' => array('color' => $color),
+                'data' => array('label' => $label, 'url' => $url)
+            );
+        }
+
+        return $errors ? array(array(), $errors) : array($pins, array());
+    }
+
+    /**
+     * Whether a link is an absolute http(s) URL with a host and nothing a browser
+     * would strip or reinterpret (whitespace, quotes, angle brackets)
+     */
+    private function is_http_url($url) {
+        if (preg_match('/[\s"\'<>\\\\]/', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        return in_array($scheme, array('http', 'https'), true) && (string) parse_url($url, PHP_URL_HOST) !== '';
+    }
+
+    /**
      * Send a JSON error and return false when the config is not one the form allows.
      * Status 200, so admin.js's success handler shows the reasons.
      */
-    private function check_config($config) {
-        $errors = dotted_map_wordpress()->frontend->validate_config($config);
+    private function check_config($config, $pin_errors = array()) {
+        $errors = array_merge(dotted_map_wordpress()->frontend->validate_config($config), $pin_errors);
         if ($errors) {
             wp_send_json_error(implode(' ', $errors));
             return false;
@@ -426,15 +564,17 @@ class Dotted_Map_WP_Admin {
             return;
         }
         
+        list($pins, $pin_errors) = $this->pins_from_request();
+
         $map_data = array(
             'id' => intval($_POST['map_id'] ?? 0),
             'name' => sanitize_text_field(wp_unslash($_POST['name'] ?? '')),
             'description' => sanitize_textarea_field(wp_unslash($_POST['description'] ?? '')),
             'config' => $this->config_from_request(),
-            'pins' => array() // TODO: Handle pins data
+            'pins' => $pins
         );
         
-        if (!$this->check_config($map_data['config'])) {
+        if (!$this->check_config($map_data['config'], $pin_errors)) {
             return;
         }
         
@@ -492,12 +632,13 @@ class Dotted_Map_WP_Admin {
         }
         
         $config = $this->config_from_request();
+        list($pins, $pin_errors) = $this->pins_from_request();
         
-        if (!$this->check_config($config)) {
+        if (!$this->check_config($config, $pin_errors)) {
             return;
         }
         
-        $svg = dotted_map_wordpress()->frontend->generate_map_svg($config, array());
+        $svg = dotted_map_wordpress()->frontend->generate_map_svg($config, $pins);
         
         if ($svg === false) {
             wp_send_json_error(__('The map could not be rendered. With WP_DEBUG on, the reason is in the PHP error log.', 'dotted-map-wordpress'));
