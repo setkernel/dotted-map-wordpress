@@ -322,6 +322,7 @@ class Dotted_Map_WP_Frontend {
         
         // Validate countries: alpha-2 codes, or the library's own ids, which maps saved before took
         if (isset($config['countries']) && is_array($config['countries'])) {
+            $available_countries = $this->get_available_countries();
             foreach ($config['countries'] as $country) {
                 $code = is_string($country) ? strtoupper(trim($country)) : '';
                 if (!isset($available_countries[$code]) && !in_array($code, $available_countries, true)) {
