@@ -8,13 +8,13 @@ secrets, branches and commits, the end-of-run report) come from setkernel's cent
 ## What this repo is
 A WordPress plugin (PHP 7.4+, WordPress 5.0+) that lets site admins build dotted SVG maps and
 embed them with the `[dotted-map id="N"]` shortcode. It renders maps with
-[`@setkernel/dotted-map-next`](https://github.com/setkernel/dotted-map-next) and runs inside
+[`dotted-world-map`](https://dotted-world-map.com) and runs inside
 whatever WordPress site installs it.
 
 ## Commands
 Prerequisites: Node.js 26 and the PHP CLI (`php`) on PATH.
 ```sh
-# install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
+# install:  npm ci                   # from package-lock.json; pulls dotted-world-map for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
 # test:     npm test                 # node:test on generate-map.js (test/, about 10 s, renders real maps), then the PHP script in tests/
 # lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
@@ -48,7 +48,7 @@ into `wp-content/plugins/`. No Infisical project.
 - Map width, height and dot radius are display pixels, not the library's dot grid: `generate-map.js`
   picks a dot spacing (constants at its top) and passes the grid size to the library. Passing pixels
   straight through makes one dot per pixel (a 5.5 MB SVG for the default map, #15).
-- Country codes: the admin takes ISO-3166 alpha-2 codes (`US`); `@setkernel/dotted-map-next` keys
+- Country codes: the admin takes ISO-3166 alpha-2 codes (`US`); `dotted-world-map` keys
   countries by alpha-3 ids (`USA`). `assets/js/country-codes.json` maps one to the other, holds only
   countries the library has, and is read by both `generate-map.js` and `validate_config`.
 - Rendered SVG is cached in transients keyed on the map config and pins (`Dotted_Map_WP_Frontend::cache_key()`, `dotted_map_{id}_v2_…`; bump the

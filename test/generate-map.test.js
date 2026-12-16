@@ -80,7 +80,7 @@ test('says why the library failed to load, and prints nothing to stdout', () => 
         const result = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
         assert.notStrictEqual(result.status, 0);
         assert.strictEqual(result.stdout, '');
-        assert.match(result.stderr, /could not load @setkernel\/dotted-map-next.*Cannot find module/);
+        assert.match(result.stderr, /could not load dotted-world-map.*Cannot find module/);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -90,7 +90,7 @@ test('says why the library failed to load, and prints nothing to stdout', () => 
 const defaultConfig = { ...baseConfig, width: 800, height: 400, radius: 2 };
 
 function viewBox(svg) {
-    const match = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    const match = svg.match(/viewBox="-0\.5 -0\.5 ([\d.]+) ([\d.]+)"/);
     assert.ok(match, 'SVG has no viewBox');
     return { width: Number(match[1]), height: Number(match[2]) };
 }
@@ -138,8 +138,7 @@ test('rejects unknown country codes, naming them, and prints nothing to stdout',
 
 test('every alpha-2 code the plugin accepts maps to a country the library has', () => {
     const codes = require('../assets/js/country-codes.json');
-    const lib = require('@setkernel/dotted-map-next');
-    const DottedMap = lib.default || lib;
+    const { DottedMap } = require('dotted-world-map');
     assert.ok(Object.keys(codes).length > 170);
     for (const [alpha2, id] of Object.entries(codes)) {
         assert.match(alpha2, /^[A-Z]{2}$/);
@@ -201,4 +200,46 @@ test('never prints a pin link that is not http(s), or pin markup from other pin 
     assert.doesNotMatch(result.stdout, /javascript:|data:text|<script/);
     assert.doesNotMatch(result.stdout, /<a /);
     assert.strictEqual((result.stdout.match(/class="dotted-map-pin"/g) || []).length, 3);
+});
+
+// Size of a polygon: its corners' reach from the centre, and its extent across
+function polygonSize(svg, color) {
+    // A dot has no fill of its own: the group around the dots has it
+    const match = svg.match(new RegExp('<polygon points="([^"]+)"' + (color ? ' fill="' + color + '"' : '/>')));
+    assert.ok(match, 'no polygon in ' + color);
+    const points = match[1].split(' ').map((point) => point.split(',').map(Number));
+    const cx = points.reduce((sum, [x]) => sum + x, 0) / points.length;
+    const cy = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
+    return Math.max(...points.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+}
+
+test('draws a hexagon with its corners at the configured radius, and a pin as big as a dot unless it has a radius', () => {
+    // 2 px radius on a 5 px dot spacing: 0.4 grid units
+    const config = { ...baseConfig, shape: 'hexagon', radius: 2 };
+    const result = run({
+        config,
+        pins: [
+            { lat: 40.7, lng: -74, svgOptions: { color: '#ff0000' } },
+            { lat: 51.5, lng: -0.1, svgOptions: { color: '#00ff00', radius: 4 } }
+        ]
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.ok(Math.abs(polygonSize(result.stdout) - 0.4) < 0.01);
+    assert.ok(Math.abs(polygonSize(result.stdout, '#ff0000') - 0.4) < 0.01);
+    assert.ok(Math.abs(polygonSize(result.stdout, '#00ff00') - 0.8) < 0.01);
+});
+
+test('does not hide the map from screen readers: the PHP side names it', () => {
+    const result = run({ config: baseConfig, pins: [] });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout.slice(0, 300), /aria-hidden/);
+});
+
+test('draws only the region the config names', () => {
+    const world = run({ config: baseConfig, pins: [] });
+    const region = { lat: { min: 35, max: 70 }, lng: { min: -10, max: 40 } };
+    const europe = run({ config: { ...baseConfig, region }, pins: [] });
+    assert.strictEqual(europe.status, 0, europe.stderr);
+    assert.notStrictEqual(europe.stdout, world.stdout);
+    assert.match(europe.stdout, /<circle /);
 });

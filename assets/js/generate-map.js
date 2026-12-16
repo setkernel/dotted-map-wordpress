@@ -2,20 +2,18 @@
 
 /**
  * Node.js script to generate dotted maps server-side
- * This script uses the dotted-map-next library to generate SVG maps
+ * This script uses the dotted-world-map library to generate SVG maps
  */
 
 const fs = require('fs');
 const path = require('path');
 
-// Check if dotted-map-next is available
+// Check if dotted-world-map is available
 let DottedMap;
 try {
-    const lib = require('@setkernel/dotted-map-next');
-    // The library is an ES module compiled to CommonJS: the class is the default export
-    DottedMap = lib.default || lib;
+    DottedMap = require('dotted-world-map').DottedMap;
 } catch (error) {
-    console.error('Error: could not load @setkernel/dotted-map-next (run npm ci):', error.message);
+    console.error('Error: could not load dotted-world-map (run npm ci):', error.message);
     process.exit(1);
 }
 
@@ -160,10 +158,10 @@ try {
     const spacing = Math.max(MIN_DOT_SPACING, radius * SPACING_PER_RADIUS, Math.sqrt((width * height) / MAX_DOTS));
     // Pixels to grid units, to 3 decimals: every dot repeats it in the SVG
     const toGridUnits = (pixels) => Math.round((pixels / spacing) * 1000) / 1000;
-    // The library draws a hexagon reaching twice the radius it gets from its centre
-    // (√3 × radius to each side, 2 × radius up and down), so halve it for hexagons:
-    // for both shapes the configured radius is then the dot's outer radius.
-    const radiusPerLibraryRadius = config.shape === 'hexagon' ? 2 : 1;
+    // The library's radius of a hexagon is its distance from the centre to the middle of
+    // a side (a circle's is its radius), so its corners reach 2/√3 times that. Scale it
+    // so that for both shapes the configured radius is the dot's outer radius.
+    const radiusPerLibraryRadius = config.shape === 'hexagon' ? 2 / Math.sqrt(3) : 1;
     const toLibraryRadius = (pixels) => toGridUnits(pixels / radiusPerLibraryRadius);
     const mapSettings = {
         width: Math.max(1, Math.round(width / spacing)),
@@ -188,10 +186,10 @@ try {
             try {
                 if (pin.lat && pin.lng) {
                     const svgOptions = { ...(pin.svgOptions || {}) };
-                    // Pin radii are pixels too: scale them to grid units like the dots
-                    if (Number.isFinite(parseFloat(svgOptions.radius))) {
-                        svgOptions.radius = toLibraryRadius(parseFloat(svgOptions.radius));
-                    }
+                    // Pin radii are pixels too: scale them to grid units like the dots.
+                    // The library's default pin is twice the dot radius: pass the dot radius.
+                    const pinRadius = parseFloat(svgOptions.radius);
+                    svgOptions.radius = toLibraryRadius(Number.isFinite(pinRadius) ? pinRadius : radius);
                     map.addPin({
                         lat: parseFloat(pin.lat),
                         lng: parseFloat(pin.lng),
@@ -244,8 +242,10 @@ try {
     }
 
     // The library only sets a viewBox: show the map at the configured size
-    // (frontend.css lets it shrink to its container, keeping the aspect ratio)
-    console.log(svg.replace(/^<svg /, `<svg width="${width}" height="${height}" `));
+    // (frontend.css lets it shrink to its container, keeping the aspect ratio).
+    // It marks a map with no title aria-hidden; the PHP side names the map (role,
+    // aria-label, <title>), so drop that or the name would be hidden.
+    console.log(svg.replace(/^<svg ([^>]*?) aria-hidden="true"/, '<svg $1').replace(/^<svg /, `<svg width="${width}" height="${height}" `));
 
 } catch (error) {
     console.error('Error generating map:', error.message);

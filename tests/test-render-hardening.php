@@ -18,8 +18,8 @@ define('WP_DEBUG', true);
 define('DOTTED_MAP_WP_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('DOTTED_MAP_WP_PLUGIN_URL', 'https://example.test/wp-content/plugins/dotted-map-wordpress/');
 define('DOTTED_MAP_WP_VERSION', '1.0.0');
-// Far less than Node needs to start and load the map library, so every real render times out
-define('DOTTED_MAP_WP_RENDER_TIMEOUT', 0.05);
+// Far less than Node needs to start, so every real render times out
+define('DOTTED_MAP_WP_RENDER_TIMEOUT', 0.001);
 
 $GLOBALS['transients'] = array();
 $GLOBALS['sent'] = array();
@@ -206,7 +206,7 @@ if (strpos($logged, 'timed out') === false) {
     $failures[] = 'a render past the timeout did not log that it timed out; log: ' . $logged;
 }
 if ($elapsed > 5) {
-    $failures[] = sprintf('a render with a 0.05 s timeout took %.1f s', $elapsed);
+    $failures[] = sprintf('a render with a 0.001 s timeout took %.1f s', $elapsed);
 }
 
 // 5. The frontend assets are enqueued wherever the shortcode renders, not only in post content
