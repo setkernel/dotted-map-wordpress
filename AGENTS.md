@@ -12,7 +12,7 @@ embed them with the `[dotted-map id="N"]` shortcode. It renders maps with
 whatever WordPress site installs it.
 
 ## Commands
-Prerequisites: Node.js 24 and the PHP CLI (`php`) on PATH.
+Prerequisites: Node.js 26 and the PHP CLI (`php`) on PATH.
 ```sh
 # install:  npm ci                   # from package-lock.json; pulls @setkernel/dotted-map-next for server-side rendering
 # dev:      symlink this folder into a local WordPress wp-content/plugins/ and activate it
