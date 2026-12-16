@@ -274,7 +274,7 @@ class Dotted_Map_WP_Frontend {
     }
     
     /**
-     * Render the map SVG with assets/js/generate-map.js (Node.js and dotted-map-next).
+     * Render the map SVG with assets/js/generate-map.js (Node.js and dotted-world-map).
      * Returns false when it could not render; the reason goes to error_log when WP_DEBUG is on.
      */
     public function generate_map_svg($config, $pins = array()) {
@@ -485,7 +485,7 @@ class Dotted_Map_WP_Frontend {
     
     /**
      * Country codes a map can be filtered by: ISO 3166 alpha-2 code => the
-     * dotted-map-next id (alpha-3). generate-map.js reads the same file.
+     * dotted-world-map id (alpha-3). generate-map.js reads the same file.
      */
     public function get_available_countries() {
         static $countries = null;

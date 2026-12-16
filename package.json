@@ -1,7 +1,7 @@
 {
   "name": "dotted-map-wordpress",
-  "version": "1.0.0",
-  "description": "WordPress plugin for creating beautiful SVG maps filled with dots using dotted-map-next library",
+  "version": "1.1.0",
+  "description": "WordPress plugin for creating beautiful SVG maps filled with dots using the dotted-world-map library",
   "main": "dotted-map-wordpress.php",
   "scripts": {
     "lint": "npm run lint:js && npm run lint:php",
@@ -26,10 +26,6 @@
       "name": "Raghav Gupta"
     }
   ],
-  "dependencies": {
-    "@setkernel/dotted-map-next": "^1.1.1"
-  },
-  "devDependencies": {},
   "repository": {
     "type": "git",
     "url": "https://github.com/setkernel/dotted-map-wordpress.git"
@@ -45,5 +41,8 @@
   "wordpress": {
     "requires": "5.0",
     "requires_php": "7.4"
+  },
+  "dependencies": {
+    "dotted-world-map": "^2.0.1"
   }
 }

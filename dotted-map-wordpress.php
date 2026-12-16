@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Dotted Map WordPress
  * Plugin URI: https://github.com/setkernel/dotted-map-wordpress
- * Description: Create beautiful SVG maps filled with dots using the modern dotted-map-next library. Build interactive dotted maps for countries or the world with enhanced security and performance.
- * Version: 1.0.0
+ * Description: Create beautiful SVG maps filled with dots using the dotted-world-map library (https://dotted-world-map.com). Build interactive dotted maps for countries or the world with enhanced security and performance.
+ * Version: 1.1.0
  * Author: Setkernel
  * Author URI: https://github.com/setkernel
  * Text Domain: dotted-map-wordpress
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('DOTTED_MAP_WP_VERSION', '1.0.0');
+define('DOTTED_MAP_WP_VERSION', '1.1.0');
 define('DOTTED_MAP_WP_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DOTTED_MAP_WP_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('DOTTED_MAP_WP_PLUGIN_BASENAME', plugin_basename(__FILE__));

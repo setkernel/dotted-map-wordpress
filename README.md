@@ -1,6 +1,6 @@
 # Dotted Map WordPress Plugin
 
-A modern WordPress plugin for creating beautiful SVG maps filled with dots using the enhanced [dotted-map-next](https://github.com/setkernel/dotted-map-next) library.
+A modern WordPress plugin for creating beautiful SVG maps filled with dots using the [dotted-world-map](https://dotted-world-map.com) library.
 
 ## Features
 
@@ -73,7 +73,7 @@ Examples:
 ### Supported Countries
 
 Use ISO 3166-1 alpha-2 codes. The plugin turns them into the alpha-3 ids
-`@setkernel/dotted-map-next` uses (`US` becomes `USA`); the table is
+`dotted-world-map` uses (`US` becomes `USA`); the table is
 `assets/js/country-codes.json`, and it lists only countries the library has a
 shape for (no small islands or city states such as `HK` or `SG`). Maps saved
 with the library's alpha-3 ids (`USA`) still work. Examples:
@@ -270,6 +270,9 @@ Deactivating the plugin clears its cached maps. Deleting it from **Plugins** als
 
 ## Changelog
 
+### 1.1.0
+- Renders with dotted-world-map 2.0.1 (was @setkernel/dotted-map-next 1.1): smaller SVGs, same dot sizes and options
+
 ### 1.0.0
 - Initial release
 - Basic map creation and display
@@ -286,7 +289,7 @@ For support, please:
 
 ## Acknowledgments
 
-- Built on the excellent [dotted-map-next](https://github.com/setkernel/dotted-map-next) library
+- Built on the [dotted-world-map](https://dotted-world-map.com) library
 - Inspired by the original dotted-map project
 - Thanks to the WordPress community for best practices
 
