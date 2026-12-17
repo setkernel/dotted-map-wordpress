@@ -15,12 +15,6 @@ class Dotted_Map_WP_Frontend {
     private $database;
     
     /**
-     * Seconds generate-map.js may run before it is stopped; define
-     * DOTTED_MAP_WP_RENDER_TIMEOUT in wp-config.php to change it
-     */
-    const RENDER_TIMEOUT = 30;
-
-    /**
      * Whether a shortcode rendered on this page, so its assets are enqueued
      */
     private $shortcode_rendered = false;
@@ -134,241 +128,99 @@ class Dotted_Map_WP_Frontend {
             return '<p>' . __('Error: Map not found', 'dotted-map-wordpress') . '</p>';
         }
         
-        // Override dimensions if provided
-        if (!empty($atts['width'])) {
-            $map['config']['width'] = intval($atts['width']);
-        }
-        if (!empty($atts['height'])) {
-            $map['config']['height'] = intval($atts['height']);
-        }
-        
-        // cache="false" makes every view a multi-second render, and any post author can
-        // write it, so only honour it for admins checking a change
-        $skip_cache = $atts['cache'] === 'false' && current_user_can('manage_options');
-        $use_cache = !$skip_cache && get_option('dotted_map_wp_enable_cache', true);
-        $svg = $this->get_map_svg($map, $use_cache, $status);
-        
+        // cache is still accepted, for shortcodes written before: the saved SVG
+        // is served whatever it says
+        $svg = $this->get_map_svg($map, $status);
+
+        // Width and height override the display size; the SVG's viewBox keeps the map's shape
+        $svg = $this->resize_svg($svg, intval($atts['width']), intval($atts['height']));
+
         $this->shortcode_rendered = true;
 
         return $this->wrap_svg($svg, $map, $atts, $status);
     }
     
     /**
-     * Get the map SVG, from the transient cache when $use_cache is true.
-     * $status is set to 'ok', 'failed' (the failure placeholder) or 'pending'
-     * (the "Loading map..." placeholder: another request is rendering this map).
-     * Only a rendered map is cached: after a failure the next view tries again.
+     * The map's SVG: the one the admin's browser rendered and the plugin saved
+     * with the map. Nothing renders here, so serving a map starts no process.
+     * $status is set to 'ok', or 'failed' (the "Map unavailable" placeholder) for
+     * a map saved before the SVG was stored, until an admin screen renders it.
+     * Such a map's last server render, if still in the transient cache, is
+     * sanitised and saved with the map on its first view instead.
      */
-    private function get_map_svg($map, $use_cache, &$status = null) {
-        $cache_key = self::cache_key($map);
+    private function get_map_svg($map, &$status = null) {
         $status = 'ok';
-        $lock = null;
-        
-        if ($use_cache) {
-            $cached_svg = get_transient($cache_key);
-            if ($cached_svg !== false) {
-                return $cached_svg;
-            }
 
-            // On a cold cache only one request renders; the others get a placeholder
-            // that is not cached, rather than each starting a multi-second render
-            $lock = $this->acquire_render_lock($cache_key);
-            if ($lock === false) {
-                $status = 'pending';
-                return $this->generate_svg_placeholder($map['config'], $map['pins']);
-            }
-        }
-        
-        try {
-            $svg = $this->generate_map_svg($map['config'], $map['pins']);
-
-            if ($svg === false) {
-                $status = 'failed';
-                return $this->generate_svg_placeholder($map['config'], $map['pins'], __('Map unavailable', 'dotted-map-wordpress'));
-            }
-
-            if ($use_cache) {
-                $cache_duration = get_option('dotted_map_wp_cache_duration', 3600);
-                set_transient($cache_key, $svg, $cache_duration);
-            }
-
+        $svg = isset($map['svg']) && is_string($map['svg']) ? $map['svg'] : '';
+        if ($svg !== '') {
             return $svg;
-        } finally {
-            $this->release_render_lock($lock);
         }
+
+        $cached = get_transient(self::cache_key($map));
+        $svg = is_string($cached) ? Dotted_Map_WP_Svg::sanitize($cached) : '';
+        if ($svg !== '') {
+            if (!empty($map['id']) && method_exists($this->database, 'save_svg')) {
+                $this->database->save_svg(intval($map['id']), $svg);
+            }
+            return $svg;
+        }
+
+        $status = 'failed';
+        $this->log_render_error(sprintf('map %d has no saved SVG yet: open Dotted Maps in the admin to render it', intval($map['id'] ?? 0)));
+        return $this->generate_svg_placeholder($map['config'], $map['pins'], __('Map unavailable', 'dotted-map-wordpress'));
     }
 
     /**
-     * Take the render lock for a cache key without waiting. Returns the open lock
-     * file, null when locking is not possible here (render without a lock), or
-     * false when another request holds it. The lock is an flock() on a file in the
-     * temp directory, so the OS releases it if the request dies mid-render; it is
-     * per server, so a site on N web servers renders a cold map at most N times.
+     * Set the root <svg>'s width and/or height attributes, for each one that is a
+     * positive number of pixels; 0 keeps the SVG's own
      */
-    private function acquire_render_lock($cache_key) {
-        $file = @fopen(rtrim(sys_get_temp_dir(), '/\\') . '/dotted_map_render_' . md5($cache_key) . '.lock', 'c');
-        if ($file === false) {
-            return null;
+    private function resize_svg($svg, $width, $height) {
+        foreach (array('width' => $width, 'height' => $height) as $attribute => $value) {
+            if ($value <= 0) {
+                continue;
+            }
+            $svg = preg_replace_callback('/^(\s*<svg\b)([^>]*)>/', function ($match) use ($attribute, $value) {
+                $attributes = preg_replace('/\s' . $attribute . '="[^"]*"/', '', $match[2]);
+                return $match[1] . ' ' . $attribute . '="' . intval($value) . '"' . $attributes . '>';
+            }, $svg, 1);
         }
-        if (!flock($file, LOCK_EX | LOCK_NB)) {
-            fclose($file);
-            return false;
-        }
-        return $file;
+        return $svg;
     }
 
     /**
-     * Release a lock from acquire_render_lock
-     */
-    private function release_render_lock($lock) {
-        if (is_resource($lock)) {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
-    }
-
-    /**
-     * Seconds a render may take before generate-map.js is stopped
-     */
-    private function render_timeout() {
-        $timeout = defined('DOTTED_MAP_WP_RENDER_TIMEOUT') ? (float) DOTTED_MAP_WP_RENDER_TIMEOUT : self::RENDER_TIMEOUT;
-        return $timeout > 0 ? $timeout : self::RENDER_TIMEOUT;
-    }
-    
-    /**
-     * Transient key for a map's rendered SVG. Starts with dotted_map_{id}_ so
-     * Dotted_Map_WP_Database::delete_cached_svgs() can clear one map's entries.
-     * "v2": since #15 the grid is sized from a dot spacing, not one dot per pixel,
-     * so SVGs cached before then (dotted_map_{id}_{md5}) are not served.
+     * Transient key of a map's SVG as rendered on the server before the SVG was
+     * saved with the map. Starts with dotted_map_{id}_ so
+     * Dotted_Map_WP_Database::delete_cached_svgs() clears one map's entries.
+     * Only read, to keep a map showing until it is rendered again (get_map_svg).
      */
     public static function cache_key($map) {
         return 'dotted_map_' . intval($map['id']) . '_v2_' . md5(serialize($map['config']) . serialize($map['pins']));
     }
-    
+
     /**
-     * Config and pins of the small preview on the All Maps page
-     */
-    private static function preview_map($map) {
-        $map['config']['width'] = 200;
-        $map['config']['height'] = 120;
-        $map['pins'] = array();
-        return $map;
-    }
-    
-    /**
-     * SVG for a map's card on the All Maps page. Always served from the
-     * transient cache, so opening the page again starts no render.
+     * SVG for a map's card on the All Maps page: the saved SVG, or '' when the
+     * map has none yet (admin.js then renders it in the browser and saves it)
      */
     public function get_map_preview_svg($map) {
-        return $this->get_map_svg(self::preview_map($map), true);
+        $svg = $this->get_map_svg($map, $status);
+        return $status === 'ok' ? $svg : '';
     }
-    
+
     /**
-     * Delete a map's cached SVGs: the exact keys for its config (which also
-     * covers a persistent object cache), then every dotted_map_{id}_* row.
+     * Delete a map's cached server-rendered SVGs: the exact key for its config
+     * (which also covers a persistent object cache), then every dotted_map_{id}_* row.
      */
     public function clear_map_cache($map) {
         delete_transient(self::cache_key($map));
-        delete_transient(self::cache_key(self::preview_map($map)));
         Dotted_Map_WP_Database::delete_cached_svgs(intval($map['id']));
     }
-    
-    /**
-     * Render the map SVG with assets/js/generate-map.js (Node.js and dotted-world-map).
-     * Returns false when it could not render; the reason goes to error_log when WP_DEBUG is on.
-     */
-    public function generate_map_svg($config, $pins = array()) {
-        if (!$this->can_start_processes()) {
-            $this->log_render_error('proc_open is disabled on this server, so maps cannot be rendered');
-            return false;
-        }
-        
-        $node_script = DOTTED_MAP_WP_PLUGIN_DIR . 'assets/js/generate-map.js';
-        $input_file = tempnam(sys_get_temp_dir(), 'dotted_map_');
-        $output_file = tempnam(sys_get_temp_dir(), 'dotted_map_out_');
-        $error_file = tempnam(sys_get_temp_dir(), 'dotted_map_err_');
-        if ($input_file === false || $output_file === false || $error_file === false) {
-            $this->log_render_error('could not create temporary files in ' . sys_get_temp_dir());
-            foreach (array($input_file, $output_file, $error_file) as $file) {
-                if ($file !== false) {
-                    @unlink($file);
-                }
-            }
-            return false;
-        }
-        file_put_contents($input_file, json_encode(array('config' => $config, 'pins' => $pins)));
-        
-        // An argument list runs node without a shell, so the timeout stops node itself.
-        // stdout and stderr go to files: nothing can block on a full pipe, and this
-        // process only has to wait for node to exit or the timeout to pass
-        $command = array('node', $node_script, $input_file);
-        $descriptors = array(
-            0 => array('pipe', 'r'),
-            1 => array('file', $output_file, 'w'),
-            2 => array('file', $error_file, 'w'),
-        );
-        $process = @proc_open($command, $descriptors, $pipes);
-        
-        $status = -1;
-        $timed_out = false;
-        $timeout = $this->render_timeout();
-        if (is_resource($process)) {
-            fclose($pipes[0]);
-            $deadline = microtime(true) + $timeout;
-            while (true) {
-                $process_status = proc_get_status($process);
-                if (!$process_status['running']) {
-                    // Only this first call after the exit reports the exit code
-                    $status = $process_status['exitcode'];
-                    break;
-                }
-                if (microtime(true) >= $deadline) {
-                    $timed_out = true;
-                    proc_terminate($process, 9);
-                    break;
-                }
-                usleep(20000);
-            }
-            proc_close($process);
-        }
-        $svg = (string) @file_get_contents($output_file);
-        $stderr = (string) @file_get_contents($error_file);
-        @unlink($input_file);
-        @unlink($output_file);
-        @unlink($error_file);
-        
-        if ($timed_out) {
-            $this->log_render_error(sprintf('generate-map.js timed out after %s seconds and was stopped: %s', $timeout, trim($stderr)));
-            return false;
-        }
 
-        if ($status !== 0 || strpos(ltrim((string) $svg), '<svg') !== 0) {
-            $this->log_render_error(sprintf('generate-map.js exited with status %d: %s', $status, trim($stderr)));
-            return false;
-        }
-        
-        return $svg;
-    }
-    
     /**
-     * Whether proc_open can run here: hosts often list it in disable_functions
-     */
-    private function can_start_processes() {
-        $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
-        foreach (array('proc_open', 'proc_close', 'proc_get_status', 'proc_terminate') as $function) {
-            if (!function_exists($function) || in_array($function, $disabled, true)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    
-    /**
-     * Log why a render failed, when WP_DEBUG is on
+     * Log why a map could not be shown, when WP_DEBUG is on
      */
     private function log_render_error($message) {
         if (defined('WP_DEBUG') && WP_DEBUG) {
-            error_log('Dotted Map: render failed: ' . $message);
+            error_log('Dotted Map: ' . $message);
         }
     }
     
@@ -471,11 +323,10 @@ class Dotted_Map_WP_Frontend {
             return;
         }
         
-        // This endpoint is public (nopriv) and a render costs seconds of CPU, so
-        // always serve it from the cache, even when caching is turned off in settings
-        $svg = $this->get_map_svg($map, true, $status);
+        // The saved SVG: this public endpoint renders nothing
+        $svg = $this->get_map_svg($map, $status);
 
-        // pending: another request is rendering this map; frontend.js asks again later
+        // pending is always false now; frontend.js still reads it
         wp_send_json_success(array(
             'svg' => $this->label_svg($svg, $map, $status),
             'status' => $status,

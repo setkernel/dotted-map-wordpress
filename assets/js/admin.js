@@ -54,6 +54,10 @@ jQuery(document).ready(function($) {
 
     // The pins in the form, as the JSON array the server reads
     function collectPins() {
+        return JSON.stringify(formPins());
+    }
+
+    function formPins() {
         var pins = [];
         $('#dotted-map-pins-rows .dotted-map-pin-row').each(function() {
             var $row = $(this);
@@ -65,7 +69,52 @@ jQuery(document).ready(function($) {
                 color: $row.find('.pin-color').val()
             });
         });
-        return JSON.stringify(pins);
+        return pins;
+    }
+
+    // The map in the form, in the shape the server saves it
+    // (Dotted_Map_WP_Admin::config_from_request and pins_from_request)
+    function formConfig() {
+        var countries = $('#map_countries').val().split(',').map(function(code) {
+            return code.trim().toUpperCase();
+        }).filter(function(code) {
+            return code !== '';
+        });
+        return {
+            width: parseInt($('#map_width').val(), 10),
+            height: parseInt($('#map_height').val(), 10),
+            grid: $('#map_grid').val(),
+            shape: $('#map_shape').val(),
+            color: $('#map_color').val(),
+            backgroundColor: $('#map_background_color').val(),
+            radius: parseFloat($('#map_radius').val()),
+            countries: countries.length ? countries : null,
+            region: null
+        };
+    }
+
+    function savedPins() {
+        return formPins().map(function(pin) {
+            return {
+                lat: parseFloat(pin.lat),
+                lng: parseFloat(pin.lng),
+                svgOptions: { color: pin.color.trim() || '#d63638' },
+                data: { label: pin.label.trim(), url: pin.url.trim() }
+            };
+        });
+    }
+
+    // Render a map in this browser with the bundled renderer
+    // (assets/js/dotted-map-render.min.js): the SVG, or throws why it could not
+    function renderSvg(config, pins) {
+        if (!window.DottedMapRenderer) {
+            throw new Error(dottedMapAdmin.strings.error);
+        }
+        return window.DottedMapRenderer.renderMap(config, pins);
+    }
+
+    function renderError(error) {
+        return dottedMapAdmin.strings.render_failed + ' ' + (error && error.message ? error.message : dottedMapAdmin.strings.error);
     }
 
     // Auto-preview when settings change
@@ -91,9 +140,18 @@ jQuery(document).ready(function($) {
             return;
         }
         
+        // Draw the map here: the server saves this SVG and serves it, rendering nothing
+        var svg;
+        try {
+            svg = renderSvg(formConfig(), savedPins());
+        } catch (error) {
+            showNotice(renderError(error), 'error');
+            return;
+        }
+
         // Show loading state
         $submitButton.prop('disabled', true).val(dottedMapAdmin.strings.loading);
-        
+
         // Prepare data
         var formData = {
             action: 'dotted_map_save',
@@ -109,9 +167,10 @@ jQuery(document).ready(function($) {
             backgroundColor: $('#map_background_color').val(),
             radius: $('#map_radius').val(),
             countries: $('#map_countries').val(),
-            pins: collectPins()
+            pins: collectPins(),
+            svg: svg
         };
-        
+
         // Send AJAX request
         $.ajax({
             url: dottedMapAdmin.ajax_url,
@@ -120,6 +179,7 @@ jQuery(document).ready(function($) {
             success: function(response) {
                 if (response.success) {
                     showNotice(dottedMapAdmin.strings.success, 'success');
+                    showPreview(svg);
                     
                     // Update form if new map
                     if (response.data.id && !formData.map_id) {
@@ -141,53 +201,27 @@ jQuery(document).ready(function($) {
         });
     }
     
-    // Preview map function
+    // Preview map function: drawn in this browser, nothing is sent
     function previewMap() {
-        var $previewButton = $('#preview-map');
+        var svg;
+        try {
+            svg = renderSvg(formConfig(), savedPins());
+        } catch (error) {
+            $('#map-preview').empty().append($('<p class="error" role="alert">').text(renderError(error)));
+            return;
+        }
+        showPreview(svg);
+    }
+
+    function showPreview(svg) {
         var $previewContainer = $('#map-preview');
-        
-        // Show loading state
-        var previewLabel = $previewButton.data('original-text') || $previewButton.text();
-        $previewButton.data('original-text', previewLabel);
-        $previewButton.prop('disabled', true).text(dottedMapAdmin.strings.loading);
-        $previewContainer.addClass('dotted-map-loading').attr('aria-busy', 'true');
-        
-        // Prepare data
-        var formData = {
-            action: 'dotted_map_preview',
-            nonce: dottedMapAdmin.nonce,
-            width: $('#map_width').val(),
-            height: $('#map_height').val(),
-            grid: $('#map_grid').val(),
-            shape: $('#map_shape').val(),
-            color: $('#map_color').val(),
-            backgroundColor: $('#map_background_color').val(),
-            radius: $('#map_radius').val(),
-            countries: $('#map_countries').val(),
-            pins: collectPins()
-        };
-        
-        // Send AJAX request
-        $.ajax({
-            url: dottedMapAdmin.ajax_url,
-            type: 'POST',
-            data: formData,
-            success: function(response) {
-                if (response.success) {
-                    $previewContainer.html(response.data.svg);
-                    $previewContainer.find('svg').first().attr({ role: 'img', 'aria-label': dottedMapAdmin.strings.preview });
-                } else {
-                    $previewContainer.empty().append($('<p class="error" role="alert">').text(response.data || dottedMapAdmin.strings.error));
-                }
-            },
-            error: function() {
-                $previewContainer.empty().append($('<p class="error" role="alert">').text(dottedMapAdmin.strings.error));
-            },
-            complete: function() {
-                $previewButton.prop('disabled', false).text(previewLabel);
-                $previewContainer.removeClass('dotted-map-loading').removeAttr('aria-busy');
-            }
-        });
+        $previewContainer.html(svg);
+        $previewContainer.find('svg').first().attr({ role: 'img', 'aria-label': dottedMapAdmin.strings.preview });
+    }
+
+    // The edit form shows its map from the start
+    if ($('#dotted-map-form').length > 0) {
+        previewMap();
     }
     
     // Delete map function
@@ -388,7 +422,8 @@ jQuery(document).ready(function($) {
         });
     }
     
-    // Load map preview: one request per card, served from the server's cache
+    // Load map preview: one request per card, for the saved SVG. A map saved before
+    // the SVG was saved with it comes as config and pins: draw it here and save it
     function loadMapPreview(mapId, $container) {
         $container.addClass('dotted-map-loading');
 
@@ -403,6 +438,14 @@ jQuery(document).ready(function($) {
             success: function(response) {
                 if (response.success && response.data && response.data.svg) {
                     $container.html(response.data.svg);
+                } else if (response.success && response.data && response.data.config) {
+                    try {
+                        var svg = renderSvg(response.data.config, response.data.pins || []);
+                        $container.html(svg);
+                        storeSvg(mapId, svg);
+                    } catch (error) {
+                        $container.html($('<p>').text(renderError(error)));
+                    }
                 } else {
                     $container.html($('<p>').text(dottedMapAdmin.strings.preview_unavailable));
                 }
@@ -412,6 +455,28 @@ jQuery(document).ready(function($) {
             },
             complete: function() {
                 $container.removeClass('dotted-map-loading');
+            }
+        });
+    }
+
+    // Save the SVG drawn for a map that had none, so the site can show it
+    function storeSvg(mapId, svg) {
+        $.ajax({
+            url: dottedMapAdmin.ajax_url,
+            type: 'POST',
+            data: {
+                action: 'dotted_map_store_svg',
+                nonce: dottedMapAdmin.nonce,
+                map_id: mapId,
+                svg: svg
+            },
+            success: function(response) {
+                if (!response.success) {
+                    showNotice(response.data || dottedMapAdmin.strings.error, 'error');
+                }
+            },
+            error: function() {
+                showNotice(dottedMapAdmin.strings.error, 'error');
             }
         });
     }

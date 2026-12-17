@@ -1,6 +1,8 @@
 /**
- * Tests for assets/js/generate-map.js, the server-side renderer that
- * includes/class-dotted-map-wp-frontend.php runs with `node <script> <json-file>`.
+ * Tests for the map renderer: assets/js/generate-map.js, and the browser bundle
+ * built from it, assets/js/dotted-map-render.min.js, which the admin screens load
+ * to render a map before it is saved. Every rendering test runs the bundle, the
+ * file sites actually ship, in a context with no require() or Node globals.
  */
 
 const { test } = require('node:test');
@@ -9,20 +11,54 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 
-const script = path.join(__dirname, '..', 'assets', 'js', 'generate-map.js');
+const root = path.join(__dirname, '..');
+const bundlePath = path.join(root, 'assets', 'js', 'dotted-map-render.min.js');
 
+// The bundle as a browser runs it: a classic script that defines window.DottedMapRenderer
+function loadBundle() {
+    const context = vm.createContext({ URL });
+    context.window = context;
+    vm.runInContext(fs.readFileSync(bundlePath, 'utf8') + '\nwindow.DottedMapRenderer = DottedMapRenderer;', context);
+    return context.DottedMapRenderer;
+}
+const renderer = loadBundle();
+
+// { status, stdout, stderr } as the old CLI gave: the SVG, or the error message
 function run(data) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dotted-map-test-'));
-    const file = path.join(dir, 'input.json');
-    fs.writeFileSync(file, JSON.stringify(data));
     try {
-        // A full map is several MB of SVG, over spawnSync's 1 MB default
-        return spawnSync(process.execPath, [script, file], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        return { status: 0, stdout: renderer.renderMap(data.config, data.pins), stderr: '' };
+    } catch (error) {
+        return { status: 1, stdout: '', stderr: String(error && error.message) };
+    }
+}
+
+test('the shipped bundle is what npm run build makes from the source', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dotted-map-build-'));
+    const out = path.join(dir, 'bundle.js');
+    try {
+        const result = spawnSync(process.execPath, [path.join(root, 'scripts', 'build.js'), out], { encoding: 'utf8' });
+        assert.strictEqual(result.status, 0, result.stderr);
+        assert.ok(fs.readFileSync(out, 'utf8') === fs.readFileSync(bundlePath, 'utf8'),
+            'assets/js/dotted-map-render.min.js is stale: run npm run build and commit it');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
-}
+});
+
+test('the bundle renders the same SVG as the source module', () => {
+    const { renderMap } = require('../assets/js/generate-map.js');
+    const config = { ...baseConfig, countries: ['US', 'CA'] };
+    const pins = [{ lat: 40.7, lng: -74, svgOptions: { color: '#ff0000' }, data: { label: 'NY', url: 'https://example.com' } }];
+    assert.strictEqual(renderer.renderMap(config, pins), renderMap(config, pins));
+});
+
+test('the bundle loads nothing at run time: no require, import or URL to fetch', () => {
+    const source = fs.readFileSync(bundlePath, 'utf8');
+    assert.doesNotMatch(source, /\brequire\(|\bimport\(|https?:\/\/(?!dotted-world-map\.com|www\.w3\.org)/);
+});
+
 
 // Same shape the admin saves (class-dotted-map-wp-admin.php): countries and region are null when unset
 const baseConfig = {
@@ -63,27 +99,6 @@ test('rejects colours that are not hex codes', () => {
     const result = run({ config: { ...baseConfig, color: 'red"/><script>' }, pins: [] });
     assert.notStrictEqual(result.status, 0);
     assert.match(result.stderr, /valid hex color/);
-});
-
-test('fails with usage when no input file is given', () => {
-    const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
-    assert.notStrictEqual(result.status, 0);
-    assert.match(result.stderr, /Usage/);
-});
-
-test('says why the library failed to load, and prints nothing to stdout', () => {
-    // A copy outside the repo has no node_modules to resolve the library from
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dotted-map-test-'));
-    const copy = path.join(dir, 'generate-map.js');
-    fs.copyFileSync(script, copy);
-    try {
-        const result = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
-        assert.notStrictEqual(result.status, 0);
-        assert.strictEqual(result.stdout, '');
-        assert.match(result.stderr, /could not load dotted-world-map.*Cannot find module/);
-    } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-    }
 });
 
 // The default map the plugin creates on activation (dotted-map-wordpress.php)
