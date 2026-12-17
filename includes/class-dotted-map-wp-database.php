@@ -13,7 +13,7 @@ class Dotted_Map_WP_Database {
      * Schema version. Raise it whenever create_tables() changes, so
      * maybe_upgrade() runs dbDelta on sites that update by copying files.
      */
-    const DB_VERSION = '1.0.0';
+    const DB_VERSION = '1.1.0';
     
     /**
      * Option that stores the schema version a site's table was built with
@@ -47,6 +47,7 @@ class Dotted_Map_WP_Database {
             description text,
             config longtext NOT NULL,
             pins longtext,
+            svg longtext,
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id)
@@ -192,11 +193,13 @@ class Dotted_Map_WP_Database {
     }
     
     /**
-     * Save map
+     * Save map. $data['svg'], when set, is the map's rendered SVG, already
+     * sanitised (Dotted_Map_WP_Svg::sanitize); without it an update keeps the
+     * stored SVG and an insert stores none.
      */
     public function save_map($data) {
         global $wpdb;
-        
+
         $map_data = array(
             'name' => sanitize_text_field($data['name']),
             'description' => sanitize_textarea_field($data['description']),
@@ -204,30 +207,58 @@ class Dotted_Map_WP_Database {
             'pins' => wp_json_encode($data['pins']),
             'updated_at' => current_time('mysql')
         );
-        
+        if (isset($data['svg']) && is_string($data['svg'])) {
+            $map_data['svg'] = $data['svg'];
+        }
+
         if (isset($data['id']) && $data['id'] > 0) {
             // Update existing map
             $result = $wpdb->update(
                 $this->table_name,
                 $map_data,
                 array('id' => intval($data['id'])),
-                array('%s', '%s', '%s', '%s', '%s'),
+                array_fill(0, count($map_data), '%s'),
                 array('%d')
             );
-            
+
             return $result !== false ? intval($data['id']) : false;
         } else {
             // Insert new map
             $map_data['created_at'] = current_time('mysql');
-            
+
             $result = $wpdb->insert(
                 $this->table_name,
                 $map_data,
-                array('%s', '%s', '%s', '%s', '%s', '%s')
+                array_fill(0, count($map_data), '%s')
             );
-            
+
             return $result !== false ? $wpdb->insert_id : false;
         }
+    }
+
+    /**
+     * Store a map's rendered SVG, already sanitised, leaving the rest of the map as it is
+     */
+    public function save_svg($id, $svg) {
+        global $wpdb;
+
+        return $wpdb->update(
+            $this->table_name,
+            array('svg' => (string) $svg),
+            array('id' => intval($id)),
+            array('%s'),
+            array('%d')
+        ) !== false;
+    }
+
+    /**
+     * Number of maps with no stored SVG: maps saved before the SVG was saved with
+     * the map, until an admin screen renders them once (admin.js)
+     */
+    public function count_maps_without_svg() {
+        global $wpdb;
+
+        return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$this->table_name} WHERE svg IS NULL OR svg = ''");
     }
     
     /**

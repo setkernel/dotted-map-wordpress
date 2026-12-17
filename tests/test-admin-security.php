@@ -42,18 +42,23 @@ require dirname(__DIR__) . '/includes/class-dotted-map-wp-database.php';
 require dirname(__DIR__) . '/includes/class-dotted-map-wp-frontend.php';
 require dirname(__DIR__) . '/includes/class-dotted-map-wp-admin.php';
 
+require dirname(__DIR__) . '/includes/class-dotted-map-wp-svg.php';
+
 class Counting_Frontend extends Dotted_Map_WP_Frontend {
     public $renders = 0;
+    public $cleared = array();
     public function generate_map_svg($config, $pins = array()) {
         $this->renders++;
         return '<svg></svg>';
     }
+    public function clear_map_cache($map) { $this->cleared[] = $map['id'] ?? null; }
 }
 
 class Recording_Database {
     public $calls = array();
     public $map = null;
     public function save_map($data) { $this->calls[] = array('save_map', $data); return 5; }
+    public function save_svg($id, $svg) { $this->calls[] = array('save_svg', $id, $svg); return true; }
     public function delete_map($id) { $this->calls[] = array('delete_map', $id); return 1; }
     public function get_map($id) { $this->calls[] = array('get_map', $id); return $this->map; }
 }
@@ -69,6 +74,9 @@ $admin = (new ReflectionClass('Dotted_Map_WP_Admin'))->newInstanceWithoutConstru
 $property = new ReflectionProperty('Dotted_Map_WP_Admin', 'database');
 $property->setAccessible(true);
 $property->setValue($admin, $database);
+$property = new ReflectionProperty('Dotted_Map_WP_Admin', 'frontend');
+$property->setAccessible(true);
+$property->setValue($admin, $frontend);
 
 function call_handler($admin, $method, $post) {
     $_POST = $post;
@@ -93,13 +101,16 @@ $valid = array(
     'backgroundColor' => '#ffffff',
     'radius' => '2',
     'countries' => 'US, CA,',
+    // What admin.js renders in the browser and posts with the map
+    'svg' => '<svg width="800" height="400" viewBox="-0.5 -0.5 141 71" xmlns="http://www.w3.org/2000/svg"><g fill="#333333"><circle cx="1" cy="2" r="0.354"/></g></svg>',
 );
 
 $failures = array();
 
 // 1. A logged-in user without manage_options, holding a valid nonce, is refused by every admin handler
 $GLOBALS['can'] = false;
-foreach (array('ajax_save_map', 'ajax_delete_map', 'ajax_get_map', 'ajax_preview_map') as $method) {
+$database->map = array('id' => 1, 'name' => 'Old map', 'config' => array(), 'pins' => array());
+foreach (array('ajax_save_map', 'ajax_delete_map', 'ajax_get_map', 'ajax_store_svg') as $method) {
     $database->calls = array();
     $frontend->renders = 0;
     $response = call_handler($admin, $method, $valid + array('map_id' => '1'));
@@ -116,20 +127,54 @@ if (!$response || !$response['success'] || count($database->calls) !== 1) {
     $failures[] = 'a valid map from an administrator did not save: ' . json_encode($response);
 } elseif ($database->calls[0][1]['config']['countries'] !== array('US', 'CA')) {
     $failures[] = 'countries saved as ' . json_encode($database->calls[0][1]['config']['countries']) . ', expected ["US","CA"]';
+} elseif (strpos($database->calls[0][1]['svg'] ?? '', '<circle cx="1" cy="2" r="0.354"/>') === false) {
+    $failures[] = 'the SVG rendered in the browser was not saved with the map: ' . json_encode($database->calls[0][1]['svg'] ?? null);
 }
 
-// 2b. Alpha-3 codes, the only ones the renderer accepts, save and preview too
+// 2a. The SVG is sanitised before it is saved, and a map without one is not saved (#33)
+$database->calls = array();
+$response = call_handler($admin, 'ajax_save_map', array_merge($valid, array(
+    'svg' => '<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><circle cx="1" cy="1" r="1"/><script>alert(2)</script></svg>',
+)));
+$saved_svg = $database->calls ? ($database->calls[0][1]['svg'] ?? '') : '';
+if (!$response || !$response['success'] || strpos($saved_svg, '<circle cx="1" cy="1" r="1"/>') === false || strpos($saved_svg, 'alert') !== false) {
+    $failures[] = 'a posted SVG was not sanitised before it was saved: ' . json_encode(array($response, $saved_svg));
+}
+foreach (array('no SVG' => null, 'an empty SVG' => '', 'HTML, not SVG' => '<p onclick="alert(1)">x</p>') as $case => $svg) {
+    $post = $valid;
+    if ($svg === null) {
+        unset($post['svg']);
+    } else {
+        $post['svg'] = $svg;
+    }
+    $database->calls = array();
+    $response = call_handler($admin, 'ajax_save_map', $post);
+    if ($database->calls || !$response || $response['success']) {
+        $failures[] = "ajax_save_map saved a map with $case";
+    }
+}
+
+// 2c. The SVG admin.js draws for a map saved before the SVG was stored is saved, sanitised
+$database->calls = array();
+$frontend->cleared = array();
+$response = call_handler($admin, 'ajax_store_svg', array('nonce' => 'n', 'map_id' => '1', 'svg' => '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="3" cy="3" r="1" onclick="alert(1)"/></svg>'));
+$stored = array_values(array_filter($database->calls, function ($call) { return $call[0] === 'save_svg'; }));
+if (!$response || !$response['success'] || count($stored) !== 1 || $stored[0][1] !== 1 || strpos($stored[0][2], '<circle cx="3" cy="3" r="1"/>') === false || strpos($stored[0][2], 'alert') !== false) {
+    $failures[] = 'ajax_store_svg did not save the sanitised SVG for map 1: ' . json_encode(array($response, $database->calls));
+}
+$database->calls = array();
+$response = call_handler($admin, 'ajax_store_svg', array('nonce' => 'n', 'map_id' => '1', 'svg' => '<script>alert(1)</script>'));
+if (!$response || $response['success'] || count($database->calls) !== 1) {
+    $failures[] = 'ajax_store_svg saved something that is not an SVG: ' . json_encode(array($response, $database->calls));
+}
+
+// 2b. Alpha-3 codes, the only ones the renderer accepts, save too
 $database->calls = array();
 $response = call_handler($admin, 'ajax_save_map', array_merge($valid, array('countries' => 'usa, CAN')));
 if (!$response || !$response['success'] || count($database->calls) !== 1) {
     $failures[] = 'a map with countries "usa, CAN" did not save: ' . json_encode($response);
 } elseif ($database->calls[0][1]['config']['countries'] !== array('USA', 'CAN')) {
     $failures[] = 'countries saved as ' . json_encode($database->calls[0][1]['config']['countries']) . ', expected ["USA","CAN"]';
-}
-$frontend->renders = 0;
-$response = call_handler($admin, 'ajax_preview_map', array_merge($valid, array('countries' => 'USA, CAN')));
-if (!$response || !$response['success'] || $frontend->renders !== 1) {
-    $failures[] = 'a preview with countries "USA, CAN" did not render: ' . json_encode($response);
 }
 
 // 3. Settings that are not what the form allows are rejected before they reach the database or a render
@@ -141,7 +186,7 @@ $hostile = array(
     'width' => '999999',
 );
 foreach ($hostile as $field => $value) {
-    foreach (array('ajax_save_map', 'ajax_preview_map') as $method) {
+    foreach (array('ajax_save_map') as $method) {
         $database->calls = array();
         $frontend->renders = 0;
         $response = call_handler($admin, $method, array_merge($valid, array($field => $value)));
@@ -189,17 +234,7 @@ if (strpos($html, '<script>') !== false) {
     $failures[] = 'edit form printed a stored country code raw';
 }
 
-// 6. Pins from the edit form are saved and passed to the preview render (#19)
-class Pin_Recording_Frontend extends Dotted_Map_WP_Frontend {
-    public $renders = 0;
-    public $pins = null;
-    public function generate_map_svg($config, $pins = array()) {
-        $this->renders++;
-        $this->pins = $pins;
-        return '<svg></svg>';
-    }
-}
-$frontend = (new ReflectionClass('Pin_Recording_Frontend'))->newInstanceWithoutConstructor();
+// 6. Pins from the edit form are saved (#19); admin.js previews them in the browser
 $GLOBALS['can'] = true;
 $pins = array(
     array('lat' => '40.7', 'lng' => '-74', 'label' => 'New York <b>office</b>', 'url' => 'https://example.com/ny', 'color' => '#ff0000'),
@@ -221,11 +256,6 @@ if (!$response || !$response['success'] || !is_array($saved) || count($saved) !=
         $failures[] = 'pin colours saved as ' . json_encode(array($saved[0]['svgOptions'] ?? null, $saved[1]['svgOptions'] ?? null));
     }
 }
-$frontend->renders = 0;
-$response = call_handler($admin, 'ajax_preview_map', array_merge($valid, array('pins' => json_encode($pins))));
-if (!$response || !$response['success'] || !is_array($frontend->pins) || count($frontend->pins) !== 2) {
-    $failures[] = 'the preview did not render the form\'s pins: ' . json_encode(array($response, $frontend->pins));
-}
 
 // 7. Pins that would inject markup, open a non-http(s) link or land off the map are refused
 $hostile_pins = array(
@@ -238,7 +268,7 @@ $hostile_pins = array(
     'colour attribute' => array('lat' => 1, 'lng' => 1, 'label' => '', 'url' => '', 'color' => '#f00" onmouseover="alert(1)'),
 );
 foreach ($hostile_pins as $case => $pin) {
-    foreach (array('ajax_save_map', 'ajax_preview_map') as $method) {
+    foreach (array('ajax_save_map') as $method) {
         $database->calls = array();
         $frontend->renders = 0;
         $response = call_handler($admin, $method, array_merge($valid, array('pins' => json_encode(array($pin)))));

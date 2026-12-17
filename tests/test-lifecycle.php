@@ -103,6 +103,8 @@ $database = new Dotted_Map_WP_Database();
 $check($database->maybe_upgrade() === true, 'maybe_upgrade() did not upgrade a site with no stored schema version');
 $check(count($GLOBALS['dbdelta']) === 1 && strpos($GLOBALS['dbdelta'][0], 'CREATE TABLE wp_dotted_maps') !== false,
     'maybe_upgrade() did not run dbDelta on wp_dotted_maps for a site with no stored schema version');
+$check(isset($GLOBALS['dbdelta'][0]) && strpos($GLOBALS['dbdelta'][0], 'svg longtext') !== false,
+    'the table has no svg column for the SVG saved with each map (#33)');
 $check(get_option('dotted_map_wp_db_version') === Dotted_Map_WP_Database::DB_VERSION,
     'maybe_upgrade() did not store the current schema version');
 

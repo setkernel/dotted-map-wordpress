@@ -44,8 +44,27 @@ class Dotted_Map_WP_Admin {
         add_action('wp_ajax_dotted_map_save', array($this, 'ajax_save_map'));
         add_action('wp_ajax_dotted_map_delete', array($this, 'ajax_delete_map'));
         add_action('wp_ajax_dotted_map_get', array($this, 'ajax_get_map'));
-        add_action('wp_ajax_dotted_map_preview', array($this, 'ajax_preview_map'));
         add_action('wp_ajax_dotted_map_card_preview', array($this, 'ajax_card_preview'));
+        add_action('wp_ajax_dotted_map_store_svg', array($this, 'ajax_store_svg'));
+        add_action('admin_notices', array($this, 'unrendered_maps_notice'));
+    }
+
+    /**
+     * Tell admins when maps saved before the SVG was stored with the map have not
+     * been rendered yet: until then the site shows "Map unavailable" for them.
+     * Opening All Maps renders them in the browser and saves them (admin.js).
+     */
+    public function unrendered_maps_notice() {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+        $count = $this->database->count_maps_without_svg();
+        if ($count < 1) {
+            return;
+        }
+        /* translators: %d: number of maps */
+        $message = sprintf(_n('Dotted Maps: %d map has to be drawn once in your browser before your site can show it.', 'Dotted Maps: %d maps have to be drawn once in your browser before your site can show them.', $count, 'dotted-map-wordpress'), $count);
+        echo '<div class="notice notice-warning"><p>' . esc_html($message) . ' <a href="' . esc_url(admin_url('admin.php?page=dotted-maps')) . '">' . esc_html__('Open All Maps to draw them now', 'dotted-map-wordpress') . '</a></p></div>';
     }
     
     /**
@@ -113,11 +132,21 @@ class Dotted_Map_WP_Admin {
             DOTTED_MAP_WP_VERSION
         );
         
+        // The map renderer, built from generate-map.js and dotted-world-map by
+        // npm run build: the browser renders each map, and the SVG is saved with it
+        wp_enqueue_script(
+            'dotted-map-renderer',
+            DOTTED_MAP_WP_PLUGIN_URL . 'assets/js/dotted-map-render.min.js',
+            array(),
+            DOTTED_MAP_WP_VERSION,
+            true
+        );
+
         // Enqueue admin JS
         wp_enqueue_script(
             'dotted-map-admin',
             DOTTED_MAP_WP_PLUGIN_URL . 'assets/js/admin.js',
-            array('jquery', 'wp-color-picker'),
+            array('jquery', 'wp-color-picker', 'dotted-map-renderer'),
             DOTTED_MAP_WP_VERSION,
             true
         );
@@ -133,6 +162,7 @@ class Dotted_Map_WP_Admin {
                 'loading' => __('Loading...', 'dotted-map-wordpress'),
                 'deleted' => __('Map deleted successfully', 'dotted-map-wordpress'),
                 'preview_unavailable' => __('Preview unavailable', 'dotted-map-wordpress'),
+                'render_failed' => __('The map could not be drawn:', 'dotted-map-wordpress'),
                 'save_map' => __('Save Map', 'dotted-map-wordpress'),
                 'preview_map' => __('Preview Map', 'dotted-map-wordpress'),
                 'required' => __('This field is required', 'dotted-map-wordpress'),
@@ -730,6 +760,12 @@ class Dotted_Map_WP_Admin {
             return;
         }
 
+        // The SVG admin.js rendered from these settings in the browser
+        $map_data['svg'] = $this->svg_from_request();
+        if ($map_data['svg'] === '') {
+            return;
+        }
+
         $old_map = $map_data['id'] > 0 ? $this->database->get_map($map_data['id']) : null;
 
         $result = $this->database->save_map($map_data);
@@ -787,32 +823,50 @@ class Dotted_Map_WP_Admin {
     }
     
     /**
-     * AJAX: Preview map
+     * The posted SVG, sanitised (Dotted_Map_WP_Svg::sanitize). When it is missing
+     * or not a map SVG, sends a JSON error and returns ''.
      */
-    public function ajax_preview_map() {
-        if (!$this->verify_ajax_request()) {
-            return;
+    private function svg_from_request() {
+        $svg = Dotted_Map_WP_Svg::sanitize(isset($_POST['svg']) ? (string) wp_unslash($_POST['svg']) : '');
+        if ($svg === '') {
+            wp_send_json_error(__('The map was not drawn in your browser, so it was not saved. Reload the page and try again.', 'dotted-map-wordpress'));
         }
-        
-        $config = $this->config_from_request();
-        list($pins, $pin_errors) = $this->pins_from_request();
-        
-        if (!$this->check_config($config, $pin_errors)) {
-            return;
-        }
-        
-        $svg = dotted_map_wordpress()->frontend->generate_map_svg($config, $pins);
-        
-        if ($svg === false) {
-            wp_send_json_error(__('The map could not be rendered. With WP_DEBUG on, the reason is in the PHP error log.', 'dotted-map-wordpress'));
-        }
-
-        wp_send_json_success(array('svg' => $svg));
+        return $svg;
     }
 
     /**
-     * AJAX: Preview of a saved map for its card on the All Maps page.
-     * One request per card, served from the transient cache.
+     * AJAX: Save the SVG admin.js rendered for a saved map that had none: a map
+     * saved before the SVG was stored with the map, on its card's first view
+     */
+    public function ajax_store_svg() {
+        if (!$this->verify_ajax_request()) {
+            return;
+        }
+
+        $map_id = intval($_POST['map_id'] ?? 0);
+        $map = $map_id > 0 ? $this->database->get_map($map_id) : null;
+        if (!$map) {
+            wp_send_json_error(__('Map not found', 'dotted-map-wordpress'));
+            return;
+        }
+
+        $svg = $this->svg_from_request();
+        if ($svg === '') {
+            return;
+        }
+
+        if ($this->database->save_svg($map_id, $svg)) {
+            $this->frontend->clear_map_cache($map);
+            wp_send_json_success();
+        } else {
+            wp_send_json_error(__('Failed to save map', 'dotted-map-wordpress'));
+        }
+    }
+
+    /**
+     * AJAX: Preview of a saved map for its card on the All Maps page: the saved
+     * SVG, or the map's config and pins when it has none, for admin.js to render
+     * in the browser and save with ajax_store_svg.
      */
     public function ajax_card_preview() {
         $nonce = isset($_POST['nonce']) ? sanitize_text_field(wp_unslash($_POST['nonce'])) : '';
@@ -831,6 +885,11 @@ class Dotted_Map_WP_Admin {
             wp_send_json_error(__('Map not found', 'dotted-map-wordpress'));
         }
 
-        wp_send_json_success(array('svg' => $this->frontend->get_map_preview_svg($map)));
+        $svg = $this->frontend->get_map_preview_svg($map);
+        if ($svg !== '') {
+            wp_send_json_success(array('svg' => $svg));
+            return;
+        }
+        wp_send_json_success(array('svg' => '', 'config' => $map['config'], 'pins' => is_array($map['pins']) ? $map['pins'] : array()));
     }
 }

@@ -1,9 +1,9 @@
 <?php
 /**
- * The All Maps cards render their preview once and then serve it from the
- * transient cache, even with caching off in settings, so opening the page
- * again starts no node process. Saving or deleting a map clears both its
- * cached SVGs (setkernel/dotted-map-wordpress#18).
+ * The All Maps cards show the SVG saved with the map, so opening the page starts
+ * no render (setkernel/dotted-map-wordpress#18, #33). A map saved before the SVG
+ * was stored gets no preview from the server, so admin.js draws and saves it.
+ * Clearing a map drops its cached server renders.
  *
  * Run: php tests/test-card-preview-cache.php
  */
@@ -34,38 +34,30 @@ function delete_transient($key) { unset($GLOBALS['transients'][$key]); return tr
 require dirname(__DIR__) . '/includes/class-dotted-map-wp-database.php';
 require dirname(__DIR__) . '/includes/class-dotted-map-wp-frontend.php';
 
-class Counting_Frontend extends Dotted_Map_WP_Frontend {
-    public $renders = array();
-    public function generate_map_svg($config, $pins = array()) {
-        $this->renders[] = $config;
-        return '<svg></svg>';
-    }
-}
-
-$frontend = (new ReflectionClass('Counting_Frontend'))->newInstanceWithoutConstructor();
+$frontend = (new ReflectionClass('Dotted_Map_WP_Frontend'))->newInstanceWithoutConstructor();
 $map = array(
     'id' => 7,
     'config' => array('width' => 800, 'height' => 400, 'grid' => 'vertical', 'color' => '#333333'),
     'pins' => array(array('lat' => 1, 'lng' => 2)),
+    'svg' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="1" cy="1" r="0.4"/></svg>',
 );
 
 $failures = array();
 
-for ($i = 0; $i < 3; $i++) {
-    $frontend->get_map_preview_svg($map);
+if ($frontend->get_map_preview_svg($map) !== $map['svg']) {
+    $failures[] = 'the card preview is not the saved SVG: ' . $frontend->get_map_preview_svg($map);
 }
-if (count($frontend->renders) !== 1) {
-    $failures[] = count($frontend->renders) . ' renders for 3 preview loads with caching off, expected 1';
-} elseif ($frontend->renders[0]['width'] !== 200 || $frontend->renders[0]['height'] !== 120) {
-    $failures[] = 'the preview was not rendered at 200x120';
-}
-foreach (array_keys($GLOBALS['transients']) as $key) {
-    if (strpos($key, 'dotted_map_7_') !== 0) {
-        $failures[] = "the preview cache key $key does not start with dotted_map_7_, so deleting map 7 would not clear it";
-    }
+if ($GLOBALS['transients']) {
+    $failures[] = 'the card preview wrote the cache: ' . implode(', ', array_keys($GLOBALS['transients']));
 }
 
-// The shortcode's full-size entry, then clearing the map drops both entries.
+$old_map = $map;
+unset($old_map['svg']);
+if ($frontend->get_map_preview_svg($old_map) !== '') {
+    $failures[] = 'a map with no saved SVG got a server preview (a placeholder), so admin.js would not draw it: ' . $frontend->get_map_preview_svg($old_map);
+}
+
+// A cached server render from before, then clearing the map drops it and sweeps map 7's rows
 set_transient(Dotted_Map_WP_Frontend::cache_key($map), '<svg>full</svg>');
 $frontend->clear_map_cache($map);
 if ($GLOBALS['transients'] !== array()) {
@@ -74,10 +66,8 @@ if ($GLOBALS['transients'] !== array()) {
 if (count($GLOBALS['wpdb']->queries) !== 2 || strpos($GLOBALS['wpdb']->queries[0], "'\\_transient\\_dotted\\_map\\_7\\_%'") === false) {
     $failures[] = "clear_map_cache() did not sweep map 7's rows:\n  " . implode("\n  ", $GLOBALS['wpdb']->queries);
 }
-
-$frontend->get_map_preview_svg($map);
-if (count($frontend->renders) !== 2) {
-    $failures[] = 'the preview was not rendered again after its cache was cleared';
+if (strpos(Dotted_Map_WP_Frontend::cache_key($map), 'dotted_map_7_') !== 0) {
+    $failures[] = 'the cache key does not start with dotted_map_7_, so deleting map 7 would not clear it';
 }
 
 if ($failures) {
@@ -85,4 +75,4 @@ if ($failures) {
     exit(1);
 }
 
-echo "PASS: card previews render once, from the cache after; clearing a map drops its entries\n";
+echo "PASS: card previews are the saved SVG; maps without one are left to admin.js; clearing a map drops its entries\n";

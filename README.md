@@ -4,28 +4,34 @@ A modern WordPress plugin for creating beautiful SVG maps filled with dots using
 
 ## Features
 
-- 🗺️ **SVG Maps** - Dotted maps of the world or of chosen countries, rendered on the server
+- 🗺️ **SVG Maps** - Dotted maps of the world or of chosen countries, drawn in your browser when you save them
 - 🎨 **Customizable Design** - Choose colors, shapes (circle/hexagon), grid pattern and dot size
-- 💾 **Cached Rendering** - Rendered SVGs are kept in WordPress transients
+- 💾 **Saved SVG** - Each map's SVG is saved with it, so pages serve it with no rendering on the server
 - 📦 **Shortcode Support** - Embed maps anywhere with the `[dotted-map]` shortcode
 - 🧹 **Clean Uninstall** - Deleting the plugin removes its table, options and cached maps
 
 ## Installation
 
 1. Copy the plugin folder into your WordPress `/wp-content/plugins/` directory
-2. Install the renderer's dependencies from the lockfile, in the plugin folder:
-   ```bash
-   cd /path/to/wp-content/plugins/dotted-map-wordpress
-   npm ci
-   ```
-3. Activate the plugin through the WordPress admin (on a multisite network, network activation sets it up on every site)
-4. Go to **Dotted Maps** in your WordPress admin menu
+2. Activate the plugin through the WordPress admin (on a multisite network, network activation sets it up on every site)
+3. Go to **Dotted Maps** in your WordPress admin menu
 
-### Rendering needs Node.js
+### No Node.js on the server
 
-Maps are rendered on the server by `assets/js/generate-map.js`, which PHP runs with `node`.
-The server needs Node.js 24 on the web server user's `PATH` and the plugin's `node_modules`
-(step 2 above). Without them, every map shows a "Map unavailable" placeholder instead.
+The web server needs only PHP: no Node.js, no `npm ci`, no `proc_open`. The admin screens
+load `assets/js/dotted-map-render.min.js`, a self-contained build of
+[dotted-world-map](https://dotted-world-map.com) that ships in the plugin folder (no CDN).
+Your browser draws the map when you preview or save it, the plugin sanitises the SVG (no
+scripts, event attributes or external references) and saves it with the map, and the
+shortcode serves that SVG.
+
+### Upgrading from 1.1.0 or earlier
+
+Maps saved by 1.1.0 or earlier have no saved SVG. On its first view, such a map is shown from its last
+server render if that is still in the cache, and that SVG is saved with the map. Any other old
+map shows "Map unavailable" until an admin opens **Dotted Maps > All Maps**: the page draws
+each of them in the browser and saves it. Until then, admin screens show a notice saying how
+many maps are left.
 
 ## Usage
 
@@ -43,8 +49,8 @@ The server needs Node.js 24 on the web server user's `PATH` and the plugin's `no
    - **Colors**: Pick dot and background colors
    - **Dot radius**: Dot size in pixels (0.1-10)
    - **Countries**: Two-letter ISO 3166-1 alpha-2 codes to display (comma-separated)
-3. Click **Preview Map** to see your creation
-4. Save the map
+3. Click **Preview Map** to see your creation (it is drawn in your browser)
+4. Save the map: the SVG your browser drew is saved with it
 
 ### Embedding Maps
 
@@ -57,17 +63,16 @@ Use the shortcode to embed maps in posts, pages, or widgets:
 #### Shortcode Parameters
 
 - `id` (required): Map ID from the admin
-- `width`: Override the display width in pixels
+- `width`: Override the display width in pixels (the saved SVG is scaled, keeping its aspect ratio)
 - `height`: Override the display height in pixels
 - `class`: Add custom CSS classes
-- `cache`: `cache="false"` skips the cache, but only for users who can manage options
-  (administrators checking a change); everyone else still gets the cached map
+- `cache`: no longer has an effect (every view serves the saved SVG); still accepted, so
+  shortcodes written for 1.1.0 keep working
 
 Examples:
 ```
 [dotted-map id="1" width="600" height="400"]
 [dotted-map id="2" class="my-custom-class"]
-[dotted-map id="3" cache="false"]
 ```
 
 ### Supported Countries
@@ -101,20 +106,20 @@ Configure default values for new maps in **Dotted Maps > Settings**:
 - Default shape (circle or hexagon)
 - Default dot and background colors (`#rrggbb`)
 - Default dot radius (0.1-10)
-- Enable cache, and cache duration (60 seconds to 30 days)
+- Enable cache, and cache duration (60 seconds to 30 days). Maps are now served from
+  the SVG saved with them, so these two no longer change anything
 
 Each value is checked with the same rules as a map's settings. A rejected value is not
 saved, and the page says which one and why.
 
-### Caching
+### Saved SVGs
 
-The plugin includes built-in caching for better performance:
-- SVG output is cached using WordPress transients
-- Cache duration is configurable (default: 1 hour)
-- Caching can be turned off in Settings; `cache="false"` on a shortcode skips the cache for administrators only
-- The public render endpoint and the map previews on **All Maps** always use the cache
-- Saving or deleting a map clears its cached SVGs; deactivating the plugin clears all of them
-- A failed render is never cached: the page shows "Map unavailable" and the next view tries again
+- The map is drawn in the admin's browser and its SVG is saved with the map, in the `svg` column
+- The shortcode, the public render endpoint and the **All Maps** previews serve that SVG; nothing renders on the server
+- The SVG is sanitised before it is saved: only the elements and attributes the renderer prints are kept
+  (`includes/class-dotted-map-wp-svg.php`), and pin links must be http(s)
+- The page adds the map's accessible name (role, `aria-label`, `<title>`) and description when it prints the map,
+  so renaming a map needs no new SVG
 
 ### How dots are sized
 
@@ -131,12 +136,13 @@ and whatever spacing keeps the map at or under 10,000 grid cells. The default 80
 
 - **WordPress**: 5.0 or higher
 - **PHP**: 7.4 or higher
-- **Node.js**: 24, for server-side rendering (see Installation)
+- **PHP DOM extension** (`DOMDocument`, on by default in most PHP builds), to sanitise the saved SVG
+- **Browser**: any current browser for the admin screens; the server needs no Node.js
 
 ### Architecture
 
 - Object-oriented PHP: one main class (`Dotted_Map_WordPress`) and one class each for the
-  database, admin screens and frontend
+  database, admin screens, frontend and SVG sanitiser
 - On every load the plugin compares the stored schema version (`dotted_map_wp_db_version`)
   with the code's and, when it is older, updates the table with `dbDelta`
 
@@ -149,7 +155,8 @@ dotted-map-wordpress/
 ├── includes/                   # PHP classes
 │   ├── class-dotted-map-wp-admin.php
 │   ├── class-dotted-map-wp-frontend.php
-│   └── class-dotted-map-wp-database.php
+│   ├── class-dotted-map-wp-database.php
+│   └── class-dotted-map-wp-svg.php
 ├── assets/                     # CSS/JS files
 │   ├── css/
 │   │   ├── admin.css
@@ -157,10 +164,12 @@ dotted-map-wordpress/
 │   └── js/
 │       ├── admin.js
 │       ├── frontend.js
-│       └── generate-map.js
-├── test/                       # Node tests for generate-map.js
+│       ├── generate-map.js         # The renderer's source (config and pins to SVG)
+│       └── dotted-map-render.min.js # Built from it by npm run build; committed
+├── scripts/build.js            # Bundles generate-map.js and dotted-world-map for the browser
+├── test/                       # Node tests for the renderer and its bundle
 ├── tests/                      # PHP tests, run with stubs instead of WordPress
-├── package.json                # Node.js dependencies and scripts
+├── package.json                # Development dependencies and scripts
 ├── package-lock.json           # Locked dependency versions
 ├── AGENTS.md                   # Notes for contributors and coding agents
 └── README.md                   # This file
@@ -170,7 +179,7 @@ dotted-map-wordpress/
 
 ### Setting up Development Environment
 
-Prerequisites: Node.js 24+ (with npm) and the PHP 7.4+ CLI.
+Prerequisites, for development only: Node.js 26 (with npm) and the PHP 7.4+ CLI.
 
 1. Clone the repository
 2. Install dependencies from the lockfile:
@@ -184,9 +193,12 @@ Prerequisites: Node.js 24+ (with npm) and the PHP 7.4+ CLI.
 
 ```bash
 npm run lint    # node --check on the JS, php -l on the PHP
-npm test        # node:test suite for generate-map.js, then the PHP scripts in tests/
-npm run build   # no-op: the plugin ships as plain PHP/JS/CSS
+npm test        # node:test suite for the renderer and its bundle, then the PHP scripts in tests/
+npm run build   # rebuilds assets/js/dotted-map-render.min.js from generate-map.js (esbuild)
 ```
+
+After changing `assets/js/generate-map.js` or the `dotted-world-map` version, run
+`npm run build` and commit the bundle: `npm test` fails while it is stale.
 
 `npm run lint:js` and `npm run lint:php` run the two halves separately.
 
@@ -201,6 +213,7 @@ CREATE TABLE wp_dotted_maps (
     description text,
     config longtext NOT NULL,
     pins longtext,
+    svg longtext,
     created_at datetime DEFAULT CURRENT_TIMESTAMP,
     updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
@@ -220,9 +233,9 @@ The plugin does not provide any actions or filters yet.
 
 ## Performance
 
-- SVG output is cached using WordPress transients
-- Each card on **All Maps** loads its preview with one request, from the cache
-- Frontend CSS and JS load only on pages that use the shortcode
+- Pages serve the saved SVG: no rendering on the server
+- Each card on **All Maps** loads its preview with one request
+- Frontend CSS and JS load only on pages that use the shortcode; the renderer loads only on the plugin's admin screens
 
 ## Troubleshooting
 
@@ -230,21 +243,19 @@ The plugin does not provide any actions or filters yet.
 
 **Map not displaying, or "Map unavailable":**
 - Check that the map ID exists
-- Server-side rendering needs Node.js and `npm ci` in the plugin folder, and `proc_open`
-  allowed in PHP. With `WP_DEBUG` on, a failed render logs `generate-map.js`'s exit
-  status and error output to the PHP error log
-- Check that `node --version` works for the web server user and prints v24
-- Check that `node_modules/` exists in the plugin folder (run `npm ci` there)
+- A map saved by 1.1.0 or earlier shows "Map unavailable" until it is drawn once: open
+  **Dotted Maps > All Maps** (see Upgrading). With `WP_DEBUG` on, the PHP error log
+  names each map that has no saved SVG
 - Verify shortcode syntax
 - Check browser console for JavaScript errors
 
-**Preview not working:**
-- Ensure PHP requirements are met
+**Preview or save not working:**
+- The admin screens draw the map in the browser: check the browser console for errors,
+  and that `assets/js/dotted-map-render.min.js` loads
 - Check for JavaScript conflicts
 - Verify AJAX is working properly
 
 **Performance issues:**
-- Enable caching in plugin settings
 - Use smaller map dimensions
 
 ### Debug Mode
@@ -269,6 +280,10 @@ Deactivating the plugin clears its cached maps. Deleting it from **Plugins** als
 5. Submit a pull request
 
 ## Changelog
+
+### Unreleased
+- Maps are drawn in the admin's browser and their SVG is saved with them: the server needs no Node.js or `npm ci`
+- Saved SVGs are sanitised; maps saved before are drawn once from **All Maps**, or kept from their last cached render
 
 ### 1.1.0
 - Renders with dotted-world-map 2.0.1 (was @setkernel/dotted-map-next 1.1): smaller SVGs, same dot sizes and options

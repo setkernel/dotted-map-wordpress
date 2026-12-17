@@ -28,6 +28,7 @@ define('DOTTED_MAP_WP_PLUGIN_BASENAME', plugin_basename(__FILE__));
 require_once DOTTED_MAP_WP_PLUGIN_DIR . 'includes/class-dotted-map-wp-admin.php';
 require_once DOTTED_MAP_WP_PLUGIN_DIR . 'includes/class-dotted-map-wp-frontend.php';
 require_once DOTTED_MAP_WP_PLUGIN_DIR . 'includes/class-dotted-map-wp-database.php';
+require_once DOTTED_MAP_WP_PLUGIN_DIR . 'includes/class-dotted-map-wp-svg.php';
 
 /**
  * Main plugin class

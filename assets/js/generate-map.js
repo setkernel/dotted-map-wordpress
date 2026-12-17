@@ -1,21 +1,12 @@
-#!/usr/bin/env node
-
 /**
- * Node.js script to generate dotted maps server-side
- * This script uses the dotted-world-map library to generate SVG maps
+ * Renders a map's SVG from the config and pins the admin saves, with the
+ * dotted-world-map library. `npm run build` bundles this file and the library
+ * into assets/js/dotted-map-render.min.js, which the plugin's admin screens load
+ * as window.DottedMapRenderer: the admin's browser renders the map and the plugin
+ * saves the SVG with it, so the web server needs no Node.js.
  */
 
-const fs = require('fs');
-const path = require('path');
-
-// Check if dotted-world-map is available
-let DottedMap;
-try {
-    DottedMap = require('dotted-world-map').DottedMap;
-} catch (error) {
-    console.error('Error: could not load dotted-world-map (run npm ci):', error.message);
-    process.exit(1);
-}
+const { DottedMap } = require('dotted-world-map');
 
 // Dot spacing in pixels: at least MIN_DOT_SPACING, SPACING_PER_RADIUS times the dot's
 // outer radius (so dots of either shape never touch), and wide enough for at most
@@ -104,55 +95,48 @@ function pinMarkup(map, pins, hitRadius) {
     return markup;
 }
 
-// Get input file from command line arguments
-const inputFile = process.argv[2];
-
-if (!inputFile) {
-    console.error('Usage: node generate-map.js <input-file>');
-    process.exit(1);
-}
-
-// Check if input file exists
-if (!fs.existsSync(inputFile)) {
-    console.error('Error: Input file does not exist');
-    process.exit(1);
-}
-
-try {
-    // Read and parse input data
-    const inputData = fs.readFileSync(inputFile, 'utf8');
-    const data = JSON.parse(inputData);
-    
-    const { config, pins } = data;
-    
+/**
+ * The map's SVG for a config and pins in the shape the plugin saves. Throws an
+ * Error that says what is wrong when the config is not one the plugin allows.
+ */
+function renderMap(config, pins) {
     // Validate required configuration
     if (!config || !config.width || !config.height) {
-        console.error('Error: Missing required configuration (width, height)');
-        process.exit(1);
+        throw new Error('Missing required configuration (width, height)');
     }
-    
+
     // Width, height and radius are display sizes in pixels
-    const width = parseInt(config.width);
-    const height = parseInt(config.height);
+    const width = parseInt(config.width, 10);
+    const height = parseInt(config.height, 10);
     const radius = parseFloat(config.radius) || 2;
     const grid = config.grid || 'vertical';
-    
+    const shape = config.shape || 'circle';
+    const color = config.color || '#333333';
+    const backgroundColor = config.backgroundColor || '#ffffff';
+
     // Validate map settings
-    if (width < 100 || width > 2000) {
-        console.error('Error: Width must be between 100 and 2000');
-        process.exit(1);
+    if (!(width >= 100 && width <= 2000)) {
+        throw new Error('Width must be between 100 and 2000');
     }
-    
-    if (height < 100 || height > 2000) {
-        console.error('Error: Height must be between 100 and 2000');
-        process.exit(1);
+    if (!(height >= 100 && height <= 2000)) {
+        throw new Error('Height must be between 100 and 2000');
     }
-    
     if (!['vertical', 'diagonal'].includes(grid)) {
-        console.error('Error: Grid must be either "vertical" or "diagonal"');
-        process.exit(1);
+        throw new Error('Grid must be either "vertical" or "diagonal"');
     }
-    
+    if (!['circle', 'hexagon'].includes(shape)) {
+        throw new Error('Shape must be either "circle" or "hexagon"');
+    }
+    if (!/^#[0-9A-Fa-f]{6}$/.test(color)) {
+        throw new Error('Color must be a valid hex color code');
+    }
+    if (!/^#[0-9A-Fa-f]{6}$/.test(backgroundColor)) {
+        throw new Error('Background color must be a valid hex color code');
+    }
+    if (radius < 0.1 || radius > 10) {
+        throw new Error('Radius must be between 0.1 and 10');
+    }
+
     // The library puts one dot per unit of its grid. Pick the pixels between dots
     // so dots of this radius never touch and the map has at most MAX_DOTS grid cells.
     const spacing = Math.max(MIN_DOT_SPACING, radius * SPACING_PER_RADIUS, Math.sqrt((width * height) / MAX_DOTS));
@@ -161,14 +145,14 @@ try {
     // The library's radius of a hexagon is its distance from the centre to the middle of
     // a side (a circle's is its radius), so its corners reach 2/√3 times that. Scale it
     // so that for both shapes the configured radius is the dot's outer radius.
-    const radiusPerLibraryRadius = config.shape === 'hexagon' ? 2 / Math.sqrt(3) : 1;
+    const radiusPerLibraryRadius = shape === 'hexagon' ? 2 / Math.sqrt(3) : 1;
     const toLibraryRadius = (pixels) => toGridUnits(pixels / radiusPerLibraryRadius);
     const mapSettings = {
         width: Math.max(1, Math.round(width / spacing)),
         height: Math.max(1, Math.round(height / spacing)),
         grid
     };
-    
+
     // The library rejects null for these, so only pass them when set
     if (Array.isArray(config.countries) && config.countries.length > 0) {
         mapSettings.countries = toLibraryCountries(config.countries);
@@ -176,15 +160,14 @@ try {
     if (config.region) {
         mapSettings.region = config.region;
     }
-    
-    // Create dotted map instance
+
     const map = new DottedMap(mapSettings);
-    
-    // Add pins if provided
-    if (pins && Array.isArray(pins)) {
+
+    // Pins: one the library refuses is left out, not the whole map
+    if (Array.isArray(pins)) {
         pins.forEach(pin => {
             try {
-                if (pin.lat && pin.lng) {
+                if (pin && pin.lat && pin.lng) {
                     const svgOptions = { ...(pin.svgOptions || {}) };
                     // Pin radii are pixels too: scale them to grid units like the dots.
                     // The library's default pin is twice the dot radius: pass the dot radius.
@@ -198,43 +181,14 @@ try {
                     });
                 }
             } catch (error) {
-                console.error('Warning: Invalid pin data:', pin, error.message);
+                // Skip the invalid pin
             }
         });
     }
-    
-    // Generate SVG settings
-    const svgSettings = {
-        shape: config.shape || 'circle',
-        color: config.color || '#333333',
-        backgroundColor: config.backgroundColor || '#ffffff',
-        radius
-    };
-    
-    // Validate SVG settings
-    if (!['circle', 'hexagon'].includes(svgSettings.shape)) {
-        console.error('Error: Shape must be either "circle" or "hexagon"');
-        process.exit(1);
-    }
-    
-    if (!/^#[0-9A-Fa-f]{6}$/.test(svgSettings.color)) {
-        console.error('Error: Color must be a valid hex color code');
-        process.exit(1);
-    }
-    
-    if (!/^#[0-9A-Fa-f]{6}$/.test(svgSettings.backgroundColor)) {
-        console.error('Error: Background color must be a valid hex color code');
-        process.exit(1);
-    }
-    
-    if (svgSettings.radius < 0.1 || svgSettings.radius > 10) {
-        console.error('Error: Radius must be between 0.1 and 10');
-        process.exit(1);
-    }
-    
+
     // Generate SVG, with the radius in grid units
-    let svg = map.getSVG({ ...svgSettings, radius: toLibraryRadius(radius) });
-    
+    let svg = map.getSVG({ shape, color, backgroundColor, radius: toLibraryRadius(radius) });
+
     // Labelled and linked pins, over the dots; the hit area is at least 12 px across
     const pinsMarkup = Array.isArray(pins) ? pinMarkup(map, pins, toGridUnits(Math.max(6, radius * 2))) : '';
     if (pinsMarkup) {
@@ -245,9 +199,7 @@ try {
     // (frontend.css lets it shrink to its container, keeping the aspect ratio).
     // It marks a map with no title aria-hidden; the PHP side names the map (role,
     // aria-label, <title>), so drop that or the name would be hidden.
-    console.log(svg.replace(/^<svg ([^>]*?) aria-hidden="true"/, '<svg $1').replace(/^<svg /, `<svg width="${width}" height="${height}" `));
-
-} catch (error) {
-    console.error('Error generating map:', error.message);
-    process.exit(1);
+    return svg.replace(/^<svg ([^>]*?) aria-hidden="true"/, '<svg $1').replace(/^<svg /, `<svg width="${width}" height="${height}" `);
 }
+
+module.exports = { renderMap };

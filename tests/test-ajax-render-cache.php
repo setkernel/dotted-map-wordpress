@@ -1,9 +1,9 @@
 <?php
 /**
- * The public (nopriv) render endpoint must serve from the transient cache even
- * when caching is off in settings, so anonymous requests cannot each cost a
- * multi-second render (setkernel/dotted-map-wordpress#8). The shortcode path
- * must still honour the setting.
+ * The public (nopriv) render endpoint must not let anonymous requests each cost
+ * a render (setkernel/dotted-map-wordpress#8). Since #33 nothing renders on the
+ * server: with caching off in settings, the endpoint and the shortcode both
+ * serve the SVG saved with the map, every time, and write no cache.
  *
  * Run: php tests/test-ajax-render-cache.php
  */
@@ -33,22 +33,15 @@ function esc_html($text) { return $text; }
 
 require dirname(__DIR__) . '/includes/class-dotted-map-wp-frontend.php';
 
-class Counting_Frontend extends Dotted_Map_WP_Frontend {
-    public $renders = 0;
-    public function generate_map_svg($config, $pins = array()) {
-        $this->renders++;
-        return '<svg></svg>';
-    }
-}
-
-$map = array('id' => 7, 'config' => array('width' => 800, 'height' => 400), 'pins' => array());
+$saved = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="1" cy="2" r="0.4"/></svg>';
+$map = array('id' => 7, 'config' => array('width' => 800, 'height' => 400), 'pins' => array(), 'svg' => $saved);
 $database = new class($map) {
     private $map;
     public function __construct($map) { $this->map = $map; }
     public function get_map($id) { return $this->map; }
 };
 
-$class = new ReflectionClass('Counting_Frontend');
+$class = new ReflectionClass('Dotted_Map_WP_Frontend');
 $frontend = $class->newInstanceWithoutConstructor();
 $property = new ReflectionProperty('Dotted_Map_WP_Frontend', 'database');
 $property->setAccessible(true);
@@ -61,17 +54,25 @@ $failures = array();
 for ($i = 0; $i < 3; $i++) {
     $frontend->ajax_render_map();
 }
-if ($frontend->renders !== 1) {
-    $failures[] = "ajax_render_map rendered {$frontend->renders} times in 3 calls with caching off, expected 1";
+$served = 0;
+foreach ($GLOBALS['sent'] as $data) {
+    if (is_array($data) && strpos($data['svg'] ?? '', '<circle cx="1" cy="2" r="0.4"/>') !== false && $data['status'] === 'ok') {
+        $served++;
+    }
+}
+if ($served !== 3) {
+    $failures[] = "ajax_render_map served the saved SVG $served times in 3 calls with caching off, expected 3: " . json_encode($GLOBALS['sent']);
 }
 
-$GLOBALS['transients'] = array();
-$frontend->renders = 0;
 for ($i = 0; $i < 3; $i++) {
-    $frontend->render_shortcode(array('id' => '7'));
+    $html = $frontend->render_shortcode(array('id' => '7', 'cache' => 'false'));
+    if (strpos($html, '<circle cx="1" cy="2" r="0.4"/>') === false) {
+        $failures[] = 'render_shortcode did not serve the saved SVG: ' . $html;
+    }
 }
-if ($frontend->renders !== 3) {
-    $failures[] = "render_shortcode rendered {$frontend->renders} times in 3 calls with caching off, expected 3";
+
+if ($GLOBALS['transients']) {
+    $failures[] = 'serving a saved map wrote the cache: ' . implode(', ', array_keys($GLOBALS['transients']));
 }
 
 if ($failures) {
@@ -79,4 +80,4 @@ if ($failures) {
     exit(1);
 }
 
-echo "PASS: ajax render is cached with the setting off; shortcode still honours it\n";
+echo "PASS: the public endpoint and the shortcode serve the saved SVG, with caching off, and render nothing\n";
