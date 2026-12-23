@@ -1,4 +1,4 @@
-# What GitHub's "Source code (zip)" of a tag leaves out, so that zip installs as the plugin
+# What `git archive` leaves out of the release zip (AGENTS.md, Deploy), so it holds only the plugin
 /.github export-ignore
 /.wordpress-org export-ignore
 /.gitattributes export-ignore

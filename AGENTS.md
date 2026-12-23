@@ -24,8 +24,9 @@ CI (`.github/workflows/ci.yml`) runs `npm ci --ignore-scripts`, `npm run lint` a
 It stands alone because this repo is public: hq is private, and strangers' pull requests must not reach setkernel's runners.
 
 ## Deploy
-No deploy. Raghav publishes a GitHub release from a tag `vX.Y.Z`; sites upload its source zip, from which `.gitattributes` leaves out
-the development files. The version is in the plugin header, `DOTTED_MAP_WP_VERSION`, `package.json`, its lockfile and
+No deploy. Raghav publishes a GitHub release from a tag `vX.Y.Z` with `dotted-map-wordpress.zip`, built by
+`git archive --prefix=dotted-map-wordpress/ -o dotted-map-wordpress.zip vX.Y.Z`. The folder name must stay the same, or WordPress
+installs an update beside the old version (GitHub's own source zip has the version in it). `.gitattributes` leaves the development files out. The version is in the plugin header, `DOTTED_MAP_WP_VERSION`, `package.json`, its lockfile and
 `readme.txt` (stable tag). No Infisical project.
 
 ## Layout

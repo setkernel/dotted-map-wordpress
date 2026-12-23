@@ -12,7 +12,7 @@ A modern WordPress plugin for creating beautiful SVG maps filled with dots using
 
 ## Installation
 
-1. Download **Source code (zip)** of the latest [release](https://github.com/setkernel/dotted-map-wordpress/releases) and upload it under **Plugins > Add New > Upload Plugin**, or copy the plugin folder into `/wp-content/plugins/`
+1. Download `dotted-map-wordpress.zip` from the latest [release](https://github.com/setkernel/dotted-map-wordpress/releases) and upload it under **Plugins > Add New > Upload Plugin**, or copy the plugin folder into `/wp-content/plugins/`
 2. Activate the plugin through the WordPress admin (on a multisite network, network activation sets it up on every site)
 3. Go to **Dotted Maps** in your WordPress admin menu
 
