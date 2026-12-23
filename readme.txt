@@ -4,7 +4,7 @@ Tags: map, world map, svg, dotted map, shortcode
 Requires at least: 5.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,7 +36,7 @@ Maps are drawn with the open-source [dotted-world-map](https://dotted-world-map.
 
 == Installation ==
 
-1. In your admin, go to **Plugins > Add New**, search for "Dotted Map WordPress" and click **Install Now**. Or upload the plugin folder to `/wp-content/plugins/`.
+1. Download `dotted-map-wordpress.zip` from the latest release at https://github.com/setkernel/dotted-map-wordpress/releases, then in your admin go to **Plugins > Add New > Upload Plugin** and choose it. Or upload the plugin folder to `/wp-content/plugins/`.
 2. Activate the plugin from **Plugins**. On a multisite network, network activation sets it up on every site.
 3. Go to **Dotted Maps > Add New Map**, choose the map's settings and pins, click **Preview Map**, then save it.
 4. On **Dotted Maps > All Maps**, click the map's **Copy Shortcode** button and paste the shortcode, such as `[dotted-map id="1"]`, into a post, page or widget.
@@ -79,7 +79,7 @@ They had no saved SVG. On its first view, such a map is shown from its last cach
 
 == Changelog ==
 
-= Unreleased =
+= 1.2.0 =
 * Maps are drawn in the admin's browser and their SVG is saved with them: the server needs no Node.js.
 * Saved SVGs are sanitised; maps saved before are drawn once from All Maps, or kept from their last cached render.
 

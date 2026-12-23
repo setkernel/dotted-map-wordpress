@@ -20,11 +20,14 @@ Prerequisites (development only; the plugin needs no Node.js on the server): Nod
 # lint:     npm run lint             # lint:js (node --check) + lint:php (php -l on every .php file)
 # build:    npm run build            # bundles assets/js/generate-map.js + dotted-world-map into assets/js/dotted-map-render.min.js; commit the result
 ```
-CI (`.github/workflows/ci.yml`, the hq caller) runs `npm ci && npm run lint && npm test`; run the same before you commit.
+CI (`.github/workflows/ci.yml`) runs `npm ci --ignore-scripts`, `npm run lint` and `npm test` on GitHub's runners; run the same before you commit.
+It stands alone because this repo is public: hq is private, and strangers' pull requests must not reach setkernel's runners.
 
 ## Deploy
-No deploy. Nothing in this repo publishes the plugin; sites install it by copying the folder
-into `wp-content/plugins/`. No Infisical project.
+No deploy. Raghav publishes a GitHub release from a tag `vX.Y.Z` with `dotted-map-wordpress.zip`, built by
+`git archive --prefix=dotted-map-wordpress/ -o dotted-map-wordpress.zip vX.Y.Z`. The folder name must stay the same, or WordPress
+installs an update beside the old version (GitHub's own source zip has the version in it). `.gitattributes` leaves the development files out. The version is in the plugin header, `DOTTED_MAP_WP_VERSION`, `package.json`, its lockfile and
+`readme.txt` (stable tag). No Infisical project.
 
 ## Layout
 - `dotted-map-wordpress.php`: plugin header, constants and the one main class: requirements notice, action links,
@@ -33,6 +36,7 @@ into `wp-content/plugins/`. No Infisical project.
 - `includes/`: PHP classes. `-database` (the `{prefix}dotted_maps` table with each map's saved `svg`, options, schema version `DB_VERSION`), `-admin`
   (admin menu, settings, admin AJAX), `-frontend` (shortcode, serving the saved SVG), `-svg` (sanitiser for the posted SVG).
 - `assets/css/`, `assets/js/`: admin and frontend styles and scripts.
+- `assets/js/dotted-map-render.LICENSES.txt`: the bundled libraries' licences; update it with them.
 - `assets/js/generate-map.js`: the renderer, `renderMap(config, pins)` to SVG. `scripts/build.js` bundles it with
   dotted-world-map into `assets/js/dotted-map-render.min.js` (`window.DottedMapRenderer`), which only the admin screens load.
 - `test/`: `node:test` tests for the bundle. `tests/`: plain PHP scripts, no WordPress needed. There is no WordPress test harness yet.
@@ -63,4 +67,4 @@ into `wp-content/plugins/`. No Infisical project.
   the SVG inline and does not. It checks a logged-out nonce, so on full-page-cached sites an old page's
   `reloadMap` can fail the check. It serves the saved SVG and renders nothing.
   Treat admin UI input and shortcode attributes as hostile too: sanitize on input, escape on output.
-- Agents must not edit `.github/workflows/`; put any proposed workflow YAML in the PR description instead.
+- Public repo: issues, pull requests and logs are readable by anyone. No secrets, internal host names or private repo details.
