@@ -1,13 +1,23 @@
-# .github/workflows/ci.yml in every setkernel repo: the 6-line caller of setkernel/hq's one CI (hq#1257).
-# Copy it as is. A repo that deploys, has OpenTofu or needs checks beyond make check (or npm test and build)
-# adds one line under `uses:`, for example
-#   with: { deploy: true, tofu_dir: infra, check: "npm ci && npm run validate" }
-# The permissions are the most any job asks for; each job of hq's ci.yml takes only its own. The schedule is the
-# weekly tofu drift check and runs nothing else. Variables, Infisical identities and secrets: the header of hq's ci.yml.
-on: { pull_request: {}, push: { branches: [master] }, workflow_dispatch: {}, schedule: [{ cron: "17 6 * * 1" }] }
-permissions: { contents: read, id-token: write, pull-requests: write, actions: read, issues: write }
+# This repo is public, so its CI stands alone: a public repo can't call setkernel/hq's CI (hq is private), and pull
+# requests from strangers must never reach setkernel's own runners. GitHub's hosted runners have PHP.
+name: ci
+on:
+  pull_request: {}
+  push: { branches: [master] }
+  workflow_dispatch: {}
+permissions:
+  contents: read
 jobs:
-  ci:
-    uses: setkernel/hq/.github/workflows/ci.yml@main
-    with: { check: "npm ci && npm run lint && npm test" }
-    secrets: { CF_ACCESS_CLIENT_ID: "${{ secrets.CF_ACCESS_CLIENT_ID }}", CF_ACCESS_CLIENT_SECRET: "${{ secrets.CF_ACCESS_CLIENT_SECRET }}" }
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.x'
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
